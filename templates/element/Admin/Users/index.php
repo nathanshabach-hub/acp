@@ -12,15 +12,22 @@
 <?php
 use Cake\ORM\TableRegistry;
 $this->Categories = TableRegistry::getTableLocator()->get('Categories');
+if (isset($keyword) && $keyword !== '') {
+    $this->Paginator->options(['url' => ['?' => array_merge($this->request->getQueryParams(), ['keyword' => $keyword])]]);
+}
 ?>
 <div class="admin_loader" id="loaderID"><?php echo $this->Html->image('loader_large_blue.gif'); ?></div>
 <?php if (!$users->isEmpty()) { ?> 
     <div class="panel-body admin-data-panel">
         <div class="ersu_message"> <?php echo $this->Flash->render() ?></div>
+    <?php echo $this->Form->create(null, ['id' => 'classificationForm', 'url' => ['controller' => 'users', 'action' => 'saveaccounttypes'], 'method' => 'post']); ?>
+        <?php echo $this->Form->hidden('return_action', ['value' => $listAction]); ?>
+        <?php echo $this->Form->hidden('keyword', ['value' => $keyword ?? '']); ?>
+    <?php echo $this->Form->end(); ?>
     <?php echo $this->Form->create(null, ['id' => 'actionFrom', "method" => "Post"]); ?>
         <section id="no-more-tables" class="lstng-section admin-data-section">
             <div class="topn admin-data-topn">
-                <div class="topn_left">Schools List</div>
+                <div class="topn_left"><?php echo h($listTitle); ?></div>
                 <div class="topn_right ajshort" id="pagingLinks" align="right">
                     <?php
                     echo $this->Paginator->counter(['model' => 'Users']);
@@ -31,7 +38,9 @@ $this->Categories = TableRegistry::getTableLocator()->get('Categories');
                 </div>
             </div>   
 
-            <div class="tbl-resp-listing admin-data-table-wrap">
+            <p>Change account types below, then save before moving to another page.</p>
+            <p><button type="submit" form="classificationForm" class="btn btn-primary">Save Account Types</button></p>
+            <div class="tbl-resp-listing admin-data-table-wrap" style="overflow-x: auto;">
                 <table class="table table-bordered table-striped table-condensed cf admin-data-table">
                     <thead class="cf ajshort">
                         <tr>
@@ -39,6 +48,7 @@ $this->Categories = TableRegistry::getTableLocator()->get('Categories');
                             <th class="sorting_paging"><?php echo $this->Paginator->sort('id', '#ID'); ?></th>
                             <th class="sorting_paging"><?php echo $this->Paginator->sort('customer_code', 'Customer Code'); ?></th>
                             <th class="sorting_paging"><?php echo $this->Paginator->sort('first_name', 'School/HSSP Name'); ?></th>
+                            <th>Account Type</th>
                             <th class="sorting_paging"><?php echo $this->Paginator->sort('middle_name', 'Main Contact Person'); ?></th>
                             <th class="sorting_paging"><?php echo $this->Paginator->sort('email_address', 'Email'); ?></th>
                             <th class="sorting_paging"><?php echo $this->Paginator->sort('phone', 'Telephone 1'); ?></th>
@@ -56,6 +66,16 @@ $this->Categories = TableRegistry::getTableLocator()->get('Categories');
                                 <td data-title="ID"><?php echo $user->id; ?></td>
                                 <td data-title="Customer Code"><?php echo $user->customer_code; ?></td>
                                 <td data-title="School/HSSP Name"><?php echo $user->first_name; ?></td>
+                                <td data-title="Account Type">
+                                    <?php if (in_array($user->school_kind, [null, 'school', 'hssp'], true)) { ?>
+                                        <input type="hidden" form="classificationForm" name="original[<?php echo (int)$user->id; ?>]" value="<?php echo h($user->school_kind ?? ''); ?>">
+                                        <select form="classificationForm" name="types[<?php echo (int)$user->id; ?>]" class="form-control" style="min-width: 150px;" aria-label="Account type for <?php echo h($user->first_name); ?>">
+                                            <option value=""<?php echo $user->school_kind === null ? ' selected' : ''; ?>>Unclassified</option>
+                                            <option value="school"<?php echo $user->school_kind === 'school' ? ' selected' : ''; ?>>School</option>
+                                            <option value="hssp"<?php echo $user->school_kind === 'hssp' ? ' selected' : ''; ?>>HSSP</option>
+                                        </select>
+                                    <?php } else { ?>Unknown<?php } ?>
+                                </td>
                                 <td data-title="Main Contact Person"><?php echo $user->middle_name ? $user->middle_name : 'N/A'; ?></td>
                                 <td data-title="Email Address"><?php echo $user->email_address; ?></td>
                                 <td data-title="Telephone 1"><?php echo $user->phone; ?></td>
@@ -98,14 +118,14 @@ $this->Categories = TableRegistry::getTableLocator()->get('Categories');
                                     <?php
                                     if($user->status == 2)
                                     {
-                                        echo $this->Html->link('<i class="fa fa-retweet"></i>', ['controller' => 'users', 'action' => 'restoreuser', $user->slug], [ 'escape' => false, 'title' => 'Restore', 'class' => 'btn btn-danger btn-xs action-list delete-list admin-data-action-btn', 'confirm' => 'Are you sure you want to restore this school?']);
+                                        echo $this->Html->link('<i class="fa fa-retweet"></i>', ['controller' => 'users', 'action' => 'restoreuser', $user->slug, $listAction], [ 'escape' => false, 'title' => 'Restore', 'class' => 'btn btn-danger btn-xs action-list delete-list admin-data-action-btn', 'confirm' => 'Are you sure you want to restore this school?']);
                                     }
                                     else
                                     {
                                     if ($user->activation_status) {
-                                        echo $this->Html->link('<i class="fa fa-unlock"></i>', ['controller' => 'users', 'action' => 'unverifyaccount', $user->slug, 'index'], ['escape' => false, 'title' => 'Mark as unverified', 'class' => 'btn btn-warning btn-xs admin-data-action-btn', 'confirm' => 'Mark this account as unverified?']);
+                                        echo $this->Html->link('<i class="fa fa-unlock"></i>', ['controller' => 'users', 'action' => 'unverifyaccount', $user->slug, $listAction], ['escape' => false, 'title' => 'Mark as unverified', 'class' => 'btn btn-warning btn-xs admin-data-action-btn', 'confirm' => 'Mark this account as unverified?']);
                                     } else {
-                                        echo $this->Html->link('<i class="fa fa-check-circle"></i>', ['controller' => 'users', 'action' => 'verifyaccount', $user->slug, 'index'], ['escape' => false, 'title' => 'Mark as verified', 'class' => 'btn btn-success btn-xs admin-data-action-btn', 'confirm' => 'Mark this account as verified?']);
+                                        echo $this->Html->link('<i class="fa fa-check-circle"></i>', ['controller' => 'users', 'action' => 'verifyaccount', $user->slug, $listAction], ['escape' => false, 'title' => 'Mark as verified', 'class' => 'btn btn-success btn-xs admin-data-action-btn', 'confirm' => 'Mark this account as verified?']);
                                     }
                                     ?>
                                     <div id="loderstatus<?php echo $user->id; ?>" class="right_action_lo"><?php echo $this->Html->image("loading.gif"); ?></div>
@@ -132,7 +152,7 @@ $this->Categories = TableRegistry::getTableLocator()->get('Categories');
                                         ]);
                                     }
                                     
-                                    echo $this->Html->link('<i class="fa fa-trash-o"></i>', ['controller' => 'users', 'action' => 'archiveuser', $user->slug], [ 'escape' => false, 'title' => 'Archive', 'class' => 'btn btn-danger btn-xs action-list delete-list admin-data-action-btn', 'confirm' => 'Are you sure you want to archive this school?']);
+                                    echo $this->Html->link('<i class="fa fa-trash-o"></i>', ['controller' => 'users', 'action' => 'archiveuser', $user->slug, $listAction], [ 'escape' => false, 'title' => 'Archive', 'class' => 'btn btn-danger btn-xs action-list delete-list admin-data-action-btn', 'confirm' => 'Are you sure you want to archive this school?']);
                                     ?>
                                     <?php
                                     }

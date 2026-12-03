@@ -7,8 +7,6 @@ $(document).ready(function () {
 	<div class="row">
 		<?php echo $this->element('user_left_menu'); ?>
 		<main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
-			<h2 class="mt-3">Edit Supervisors Info</h2>
-			  
 			<!-- dashboard-section-3 start-->
 			<div class="dashboard-form">
 				<h2 class="form-title">Edit Supervisors Info</h2>
@@ -35,15 +33,13 @@ $(document).ready(function () {
 					</div>
 					
 					<div class="form-group">
-						<label for="name">Gender</label>
-						<div class="input text">
-						<?php echo $this->Form->select('Users.gender', $genderDD, ['id' => 'gender', 'label' => false, 'div' => false, 'class' => 'form-control required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?></div>
+						<label for="gender">Gender</label>
+						<?php echo $this->Form->select('Users.gender', $genderDD, ['id' => 'gender', 'label' => false, 'div' => false, 'class' => 'form-select required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?>
 					</div>
 					
 					<div class="form-group">
-						<label for="name">Judge?</label>
-						<div class="input text">
-						<?php echo $this->Form->select('Users.is_judge', $yesNoDD, ['id' => 'is_judge', 'label' => false, 'div' => false, 'class' => 'form-control required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?></div>
+						<label for="is_judge">Judge?</label>
+						<?php echo $this->Form->select('Users.is_judge', $yesNoDD, ['id' => 'is_judge', 'label' => false, 'div' => false, 'class' => 'form-select required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?>
 					</div>
 					
 					<div class="form-group form-btns">

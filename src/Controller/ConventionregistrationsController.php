@@ -15,6 +15,7 @@ use App\Service\EvaluationBatchExport;
 use App\Service\GuidelineBreachPolicy;
 use App\Service\SupervisorAssignmentPolicy;
 use App\Service\CrossSchoolSponsorship;
+use App\Service\SchoolSupervisorFeePayments;
 use Cake\I18n\I18n;
 use App\Service\PermissionFormSubmissions;
 
@@ -318,7 +319,10 @@ class ConventionregistrationsController extends AppController {
 	
 	public function teachers() {
 
-        $this->userLoginCheck();
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
         $this->schoolAdminLoginCheck();
         if ($this->request->getSession()->read('user_type') !== 'School') {
             throw new \Cake\Http\Exception\ForbiddenException('School registration access required.');
@@ -334,8 +338,14 @@ class ConventionregistrationsController extends AppController {
 		$user_id = $this->request->getSession()->read("user_id");
 		$userDetails = null;
 		if (!empty($user_id)) {
-			$userDetails = $this->Users->find()->where(['Users.id' => $user_id])->first();
+			$userDetails = $this->Users->find()->where([
+                'Users.id' => $user_id, 'Users.user_type' => 'School',
+                'Users.status' => 1, 'Users.activation_status' => 1,
+            ])->first();
 		}
+        if (!$userDetails) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active school account required.');
+        }
         $this->set('userDetails', $userDetails);
 
 		$condition = array();
@@ -351,6 +361,10 @@ class ConventionregistrationsController extends AppController {
 			return $this->redirect(['controller' => 'users', 'action' => 'dashboard']);
         }
         $condition['Conventionregistrationteachers.conventionregistration_id'] = $registrationId;
+        $this->set('schoolPaidSupervisorIds', (new SchoolSupervisorFeePayments(
+            $this->Conventionregistrations->getConnection()
+        ))->paidIds($registrationId, (int)$user_id));
+        $this->response = $this->response->withHeader('Cache-Control', 'private, no-store, max-age=0');
 
         if ($this->request->is('post')) {
             if (isset($this->request->getData()['action'])) {
@@ -407,6 +421,42 @@ class ConventionregistrationsController extends AppController {
         }
     }
 	
+    public function savesupervisorpayments()
+    {
+        $this->request->allowMethod(['post']);
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        $session = $this->request->getSession();
+        $schoolId = (int)$session->read('user_id');
+        if ($session->read('user_type') !== 'School' || !$this->Users->find()->where([
+            'Users.id' => $schoolId, 'Users.user_type' => 'School',
+            'Users.status' => 1, 'Users.activation_status' => 1,
+        ])->first()) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active school account required.');
+        }
+        $displayed = $this->request->getData('displayed_supervisors');
+        $paid = $this->request->getData('paid_to_school', []);
+        $originalPaid = $this->request->getData('original_paid_to_school', []);
+        if (!is_array($displayed) || !is_array($paid) || !is_array($originalPaid)) {
+            throw new \Cake\Http\Exception\BadRequestException('Invalid supervisor payment selection.');
+        }
+        try {
+            (new SchoolSupervisorFeePayments($this->Conventionregistrations->getConnection()))->save(
+                (int)$session->read('sess_selected_convention_registration_id'), $schoolId, $displayed, $paid, $originalPaid
+            );
+            $this->Flash->success('Supervisor payments to school saved.');
+        } catch (\DomainException $error) {
+            $this->Flash->error($error->getMessage());
+        } catch (\Exception $error) {
+            $this->log('School supervisor fee tracking failed for school ' . $schoolId . ': ' . $error->getMessage(), 'error');
+            $this->Flash->error('Payment tracking could not be saved. Please try again or contact the events team.');
+        }
+
+        return $this->redirect(['action' => 'teachers']);
+    }
+
     public function judgesregistered() {
         $this->request->allowMethod(['get']);
         $this->userLoginCheck();
@@ -4557,7 +4607,10 @@ class ConventionregistrationsController extends AppController {
 
 	public function permissionsforms() {
 
-		$this->userLoginCheck();
+		$login = $this->userLoginCheck();
+		if ($login !== true) {
+			return $login;
+		}
 		$this->multiLoginCheck(array("School"));
 
 		$this->set("title_for_layout", "Permission Forms" . TITLE_FOR_PAGES);
@@ -4578,8 +4631,45 @@ class ConventionregistrationsController extends AppController {
 			$this->Flash->error('Please choose convention registration first.');
 			return $this->redirect(['controller' => 'users', 'action' => 'dashboard']);
 		}
-		$registrationId = (int)$this->request->getSession()->read('sess_selected_convention_registration_id');
-		$this->set('permissionFormSubmissions', (new PermissionFormSubmissions())->forRegistration($registrationId));
+		$registration = $this->Conventionregistrations->find()->where([
+			'Conventionregistrations.id' => $this->request->getSession()->read('sess_selected_convention_registration_id'),
+			'Conventionregistrations.user_id' => $user_id,
+		])->first();
+		if (!$userDetails || $userDetails->user_type !== 'School' || !$registration) {
+			throw new \Cake\Http\Exception\ForbiddenException('School registration access required.');
+		}
+		$this->set('permissionFormSubmissions', array_values(array_filter(
+			$this->permissionFormSubmissionService()->forRegistration((int)$registration->id),
+			static fn(array $submission): bool => (int)$submission['user_id'] === (int)$user_id
+				&& (int)$submission['conventionseason_id'] === (int)$registration->conventionseason_id
+		)));
+	}
+
+	public function downloadpermissionform(string $id) {
+		$login = $this->userLoginCheck();
+		if ($login !== true) {
+			return $login;
+		}
+		$this->multiLoginCheck(['School']);
+		$this->request->allowMethod(['get']);
+		$this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
+		$userId = (int)$this->request->getSession()->read('user_id');
+		$registration = $this->Conventionregistrations->find()->where([
+			'Conventionregistrations.id' => $this->request->getSession()->read('sess_selected_convention_registration_id'),
+			'Conventionregistrations.user_id' => $userId,
+		])->contain(['Users'])->first();
+		$service = $this->permissionFormSubmissionService();
+		$submission = $service->find($id);
+		if (!$registration || $registration->Users?->user_type !== 'School' || !$submission
+			|| (int)$submission['user_id'] !== $userId
+			|| (int)$submission['conventionregistration_id'] !== (int)$registration->id
+			|| (int)$submission['conventionseason_id'] !== (int)$registration->conventionseason_id) {
+			throw new \Cake\Http\Exception\NotFoundException('Permission form not found.');
+		}
+		return $this->getResponse()->withFile($service->filePath($submission), [
+			'download' => $this->request->getQuery('preview') !== '1',
+			'name' => (string)$submission['original_name'],
+		]);
 	}
 
 	public function permissionsformsubmit() {
@@ -4631,8 +4721,13 @@ class ConventionregistrationsController extends AppController {
 
 	public function permissionsformhssp() {
 
-		$this->userLoginCheck();
+		$login = $this->userLoginCheck();
+		if ($login !== true) {
+			return $login;
+		}
 		$this->multiLoginCheck(array("School"));
+		$this->request->allowMethod(['get', 'post']);
+		$this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
 
 		$this->set("title_for_layout", "Permission Form - HSSP Students" . TITLE_FOR_PAGES);
 		$this->viewBuilder()->setLayout('print_reports');
@@ -4651,16 +4746,76 @@ class ConventionregistrationsController extends AppController {
 		$this->set('userDetails', $userDetails);
 
 		$conventionRegD = $this->Conventionregistrations->find()
-			->where(['Conventionregistrations.id' => $this->request->getSession()->read("sess_selected_convention_registration_id")])
+			->where([
+				'Conventionregistrations.id' => $this->request->getSession()->read("sess_selected_convention_registration_id"),
+				'Conventionregistrations.user_id' => $user_id,
+			])
 			->contain(['Conventions'])
 			->first();
+		if (!$userDetails || $userDetails->user_type !== 'School' || !$conventionRegD) {
+			throw new \Cake\Http\Exception\ForbiddenException('School registration access required.');
+		}
 		$this->set('conventionRegD', $conventionRegD);
+		$students = [];
+		$entries = $this->Conventionregistrationstudents->find()->contain(['Students'])->where([
+			'Conventionregistrationstudents.conventionregistration_id' => $conventionRegD->id,
+			'Conventionregistrationstudents.user_id' => $user_id,
+			'Conventionregistrationstudents.status' => 1,
+		])->all();
+		foreach ($entries as $entry) {
+			if ($entry->Students && (int)$entry->Students->school_id === (int)$user_id && $entry->Students->user_type === 'Student') {
+				$students[] = $entry->Students;
+			}
+		}
+		$service = new \App\Service\HsspPermissionForm();
+		$hsspStudents = $service->roster($students);
+		$rosterRevision = $service->revision($hsspStudents);
+		$schoolName = trim((string)($userDetails->school_name ?: $userDetails->first_name));
+		$conventionName = (string)($conventionRegD->Conventions->name ?? $conventionRegD->Conventions->convention_name ?? '');
+		$seasonYear = (int)$conventionRegD->season_year;
+		$this->set(compact('hsspStudents', 'rosterRevision', 'schoolName', 'conventionName', 'seasonYear'));
+		$this->set('formValues', [
+			'signature' => trim((string)$userDetails->middle_name),
+			'phone' => (string)($userDetails->phone ?: $userDetails->phone2),
+			'date' => date('d/m/Y'),
+		]);
+		if ($this->request->is('post')) {
+			if ((string)$this->request->getData('registration_id') !== (string)$conventionRegD->id
+				|| !is_string($this->request->getData('roster_revision'))
+				|| !hash_equals($rosterRevision, $this->request->getData('roster_revision'))) {
+				$this->Flash->error('The selected registration or student list changed. Reopen the form before submitting.');
+				return $this->redirect(['action' => 'permissionsforms']);
+			}
+			$values = $this->request->getData('fields');
+			$this->set('formValues', is_array($values) ? array_filter($values, 'is_string') : []);
+			try {
+				if (!is_array($values)) {
+					throw new \InvalidArgumentException('Please complete the HSSP student permission form.');
+				}
+				$this->permissionFormSubmissionService()->submitHsspForm(
+					$values, $hsspStudents, (int)$user_id, (int)$conventionRegD->id,
+					(int)$conventionRegD->conventionseason_id, $schoolName, $conventionName, $seasonYear
+				);
+				$this->Flash->success('HSSP student permission form submitted successfully to the Events team.');
+				return $this->redirect(['action' => 'permissionsforms']);
+			} catch (\InvalidArgumentException $exception) {
+				$this->Flash->error($exception->getMessage());
+			} catch (\RuntimeException $exception) {
+				$this->log($exception->getMessage(), 'error');
+				$this->Flash->error('The HSSP form could not be saved. Your entries are shown below; please try again or contact support.');
+			}
+		}
 	}
 
 	public function permissionsformschools() {
 
-		$this->userLoginCheck();
+		$login = $this->userLoginCheck();
+		if ($login !== true) {
+			return $login;
+		}
 		$this->multiLoginCheck(array("School"));
+		$this->request->allowMethod(['get', 'post']);
+		$this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
 
 		$this->set("title_for_layout", "Permission Form - Schools" . TITLE_FOR_PAGES);
 		$this->viewBuilder()->setLayout('print_reports');
@@ -4679,10 +4834,48 @@ class ConventionregistrationsController extends AppController {
 		$this->set('userDetails', $userDetails);
 
 		$conventionRegD = $this->Conventionregistrations->find()
-			->where(['Conventionregistrations.id' => $this->request->getSession()->read("sess_selected_convention_registration_id")])
+			->where([
+				'Conventionregistrations.id' => $this->request->getSession()->read("sess_selected_convention_registration_id"),
+				'Conventionregistrations.user_id' => $user_id,
+			])
 			->contain(['Conventions'])
 			->first();
+		if (!$userDetails || $userDetails->user_type !== 'School' || !$conventionRegD) {
+			throw new \Cake\Http\Exception\ForbiddenException('School registration access required.');
+		}
 		$this->set('conventionRegD', $conventionRegD);
+		if ($this->request->is('post')) {
+			if ((string)$this->request->getData('registration_id') !== (string)$conventionRegD->id) {
+				$this->Flash->error('The selected convention registration changed. Reopen the form before submitting.');
+				return $this->redirect(['action' => 'permissionsforms']);
+			}
+			$values = $this->request->getData('fields');
+			$this->set('formValues', is_array($values) ? array_filter($values, 'is_string') : []);
+			try {
+				if (!is_array($values)) {
+					throw new \InvalidArgumentException('Please complete the school permission form.');
+				}
+				$schoolName = trim((string)($userDetails->school_name ?: $userDetails->first_name));
+				$this->permissionFormSubmissionService()->submitSchoolsForm(
+					$values,
+					(int)$user_id,
+					(int)$conventionRegD->id,
+					(int)$conventionRegD->conventionseason_id,
+					$schoolName
+				);
+				$this->Flash->success('School permission form submitted successfully to the Events team.');
+				return $this->redirect(['action' => 'permissionsforms']);
+			} catch (\InvalidArgumentException $exception) {
+				$this->Flash->error($exception->getMessage());
+			} catch (\RuntimeException $exception) {
+				$this->log($exception->getMessage(), 'error');
+				$this->Flash->error('The permission form could not be saved. Your entries are shown below; please try again or contact support.');
+			}
+		}
+	}
+
+	protected function permissionFormSubmissionService(): PermissionFormSubmissions {
+		return new PermissionFormSubmissions();
 	}
 
 	public function permissionsformadult() {
@@ -4692,8 +4885,11 @@ class ConventionregistrationsController extends AppController {
 			return $login;
 		}
 		$this->multiLoginCheck(array("School"));
-		$this->request->allowMethod(['get']);
+		$this->request->allowMethod(['get', 'post']);
 		$this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
+		$readOnly = (int)$this->request->getSession()->read('admin_id') > 0
+			|| (int)$this->request->getSession()->read('admin_impersonation.active') === 1;
+		$this->set('readOnly', $readOnly);
 
 		$this->set("title_for_layout", "Adult Registration Form" . TITLE_FOR_PAGES);
 		$this->viewBuilder()->setLayout('print_reports');
@@ -4746,7 +4942,44 @@ class ConventionregistrationsController extends AppController {
 			}
 			$adultForms[(int)$supervisor->id] = ['supervisor' => $supervisor, 'assignedStudents' => $assignedStudents];
 		}
-		$this->set('adultForms', array_values($adultForms));
+		$adultFormService = new \App\Service\AdultPermissionForm();
+		$roster = $adultFormService->roster(array_values($adultForms), (int)$conventionRegD->season_year);
+		$rosterRevision = $adultFormService->revision($roster);
+		$formDefaults = $adultFormService->defaults($roster, date('d/m/Y'));
+		$this->set('formValues', $formDefaults);
+		$schoolName = trim((string)($userDetails->school_name ?: $userDetails->first_name));
+		$customerCode = (string)$userDetails->customer_code;
+		$this->set('adultForms', $roster);
+		$this->set(compact('rosterRevision', 'schoolName', 'customerCode'));
+		if ($this->request->is('post')) {
+			if ((string)$this->request->getData('registration_id') !== (string)$conventionRegD->id
+				|| !is_string($this->request->getData('roster_revision'))
+				|| !hash_equals($rosterRevision, $this->request->getData('roster_revision'))) {
+				$this->Flash->error('The selected registration or supervisor/student list changed. Reopen the form before submitting.');
+				return $this->redirect(['action' => 'permissionsforms']);
+			}
+			$values = $readOnly ? $formDefaults : $this->request->getData('adults');
+			$this->set('formValues', is_array($values) ? $values : []);
+			try {
+				if ($this->request->getData('authorised_submit') !== '1') {
+					throw new \InvalidArgumentException('Please confirm that you are authorised to submit these completed forms.');
+				}
+				if (!is_array($values)) {
+					throw new \InvalidArgumentException('Please complete each adult registration form.');
+				}
+				$this->permissionFormSubmissionService()->submitAdultForms(
+					$values, $roster, (int)$user_id, (int)$conventionRegD->id,
+					(int)$conventionRegD->conventionseason_id, $schoolName, $customerCode
+				);
+				$this->Flash->success('Adult registration forms submitted successfully to the Events team.');
+				return $this->redirect(['action' => 'permissionsforms']);
+			} catch (\InvalidArgumentException $exception) {
+				$this->Flash->error($exception->getMessage());
+			} catch (\RuntimeException $exception) {
+				$this->log($exception->getMessage(), 'error');
+				$this->Flash->error('The adult forms could not be saved. Your entries are shown below; please try again or contact support.');
+			}
+		}
 	}
 	
 	public function packageregistrationprint() {

@@ -39,6 +39,8 @@ final class ConventionSupervisorListTest extends TestCase
             $this->assertResponseOk();
             $html = (string)$this->_response->getBody();
             $this->assertSame(count($expected), substr_count($html, 'data-title="Supervisor"'));
+            $this->assertSame(count($expected), substr_count($html, 'name="paid_to_school[]"'));
+            $this->assertResponseContains('Save school payment status');
             foreach ($expected as $row) {
                 $this->assertResponseContains('/removeteacher/' . $row['slug']);
             }

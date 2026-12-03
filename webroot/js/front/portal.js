@@ -141,7 +141,7 @@
                 state.animation.cancel();
             }
             accordionStates.delete(accordion);
-            accordion.open = false;
+            accordion.open = accordion.hasAttribute("data-accordion-default-open");
             accordion.style.overflow = "";
             accordion.classList.remove("portal-accordion-closing");
             var content = accordion.querySelector(".portal-quick-grid, .supervisor-accordion-content");

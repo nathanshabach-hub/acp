@@ -1,0 +1,10 @@
+{
+  "name": "acp-portal-browser-assets",
+  "private": true,
+  "scripts": {
+    "build:pdf-preview": "node scripts/build-pdf-preview.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  }
+}

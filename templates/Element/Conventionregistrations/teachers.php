@@ -6,7 +6,7 @@ $this->Transactionteachers = TableRegistry::getTableLocator()->get('Transactiont
 <?php if (!$conventionregistrationteachers->isEmpty()) { ?> 
     <div class="panel-body">
         
-        <?php echo $this->Form->create(null, ['id'=>'actionFrom', "method" => "Post"]);  ?>
+        <?php echo $this->Form->create(null, ['id' => 'actionFrom', 'url' => ['action' => 'savesupervisorpayments'], 'method' => 'post']); ?>
         <section id="no-more-tables" class="lstng-section">
             <div class="topn">
                 <!--<div class="topn_left">Ads List</div>-->
@@ -53,7 +53,8 @@ $this->Transactionteachers = TableRegistry::getTableLocator()->get('Transactiont
                                 <td data-title="Season Year"><?php echo $datarecord->season_year; ?></td>
                                 <td data-title="Supervisor"><?php echo $datarecord->Teachers['first_name'].' '.$datarecord->Teachers['middle_name'].' '.$datarecord->Teachers['last_name']; ?></td>
                                 
-                                <td data-title="Payment Status">
+                                <td class="supervisor-payment-cell" data-title="Payment Status">
+                                    <div class="convention-payment-status"><strong>
                                     <?php
                                     if ($checkTeacherPaymentStatus) {
                                         if ($checkTeacherPaymentStatus->status == 0) {
@@ -69,6 +70,19 @@ $this->Transactionteachers = TableRegistry::getTableLocator()->get('Transactiont
                                         echo 'Not yet paid';
                                     }
                                     ?>
+                                    </strong></div>
+                                    <div class="school-payment-check">
+                                        <input type="hidden" name="displayed_supervisors[]" value="<?= (int)$datarecord->id ?>">
+                                        <?php if (in_array((int)$datarecord->id, $schoolPaidSupervisorIds, true)): ?>
+                                            <input type="hidden" name="original_paid_to_school[]" value="<?= (int)$datarecord->id ?>">
+                                        <?php endif; ?>
+                                        <input type="checkbox" class="form-check-input" id="school-paid-<?= (int)$datarecord->id ?>"
+                                            name="paid_to_school[]" value="<?= (int)$datarecord->id ?>"
+                                            <?= in_array((int)$datarecord->id, $schoolPaidSupervisorIds, true) ? 'checked' : '' ?>>
+                                        <label class="form-check-label" for="school-paid-<?= (int)$datarecord->id ?>">
+                                            Paid to school <span class="visually-hidden">by <?= h(trim($datarecord->Teachers['first_name'] . ' ' . $datarecord->Teachers['last_name'])) ?></span>
+                                        </label>
+                                    </div>
                                 </td>
 
                                 <td data-title="Created">
@@ -105,7 +119,7 @@ $this->Transactionteachers = TableRegistry::getTableLocator()->get('Transactiont
                 </table>
             </div>
         </section>
-        
+        <button type="submit" class="btn btn-primary mt-3">Save school payment status</button>
         <?php echo $this->Form->end(); ?>
     
     </div>

@@ -71,6 +71,12 @@ if (empty($timezonesDD) || !is_array($timezonesDD)) {
                     </div>
 					-->
 					
+                    <div class="form-group">
+                      <label class="col-sm-2 control-label" for="school-kind">Account Type <span class="require">*</span></label>
+                      <div class="col-sm-10">
+                          <?php echo $this->Form->select('Users.school_kind', ['school' => 'School', 'hssp' => 'HSSP'], ['id' => 'school-kind', 'empty' => 'Select account type', 'value' => $users->school_kind, 'required' => true, 'class' => 'form-control']); ?>
+                      </div>
+                    </div>
 					<div class="form-group">
                       <label class="col-sm-2 control-label">Customer Code <span class="require">*</span></label>
                       <div class="col-sm-10">

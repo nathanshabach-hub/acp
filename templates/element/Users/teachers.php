@@ -2,11 +2,26 @@
 $groupLabels = ['active' => 'Active', 'archive' => 'Archive', 'inactive' => 'Inactive'];
 ?>
 <div class="admin_loader" id="loaderID"><?php echo $this->Html->image('loader_large_blue.gif');?></div>
+<?php if ($this->request->getSession()->read('user_type') === 'School'): ?>
+    <details class="supervisor-accordion">
+        <summary>
+            <span>Set up supervisor logins in bulk</span>
+            <i class="fa fa-chevron-down supervisor-accordion-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="supervisor-accordion-content">
+            <p>Each supervisor receives their own single-use setup code. You can print or download the list after issuing the codes.</p>
+            <?= $this->Form->create(null, ['url' => ['controller' => 'Users', 'action' => 'bulksupervisoraccess']]) ?>
+            <button type="submit" class="btn btn-primary">Set up all active supervisors without a password</button>
+            <p class="small mt-2 mb-0">Includes eligible supervisors across every page, not just those displayed below. Supervisors who already have a password are excluded. You will review and confirm before codes are issued.</p>
+            <?= $this->Form->end() ?>
+        </div>
+    </details>
+<?php endif; ?>
 <?php foreach ($groupLabels as $group => $label) {
     $users = $supervisorGroups[$group];
     $paging = $users->pagingParams();
     ?>
-    <details class="supervisor-accordion">
+    <details class="supervisor-accordion"<?= $group === 'active' ? ' open data-accordion-default-open' : '' ?>>
         <summary>
             <span><?= h($label) ?></span>
             <span class="supervisor-accordion-count"><?= (int)$paging['totalCount'] ?></span>
@@ -27,6 +42,7 @@ $groupLabels = ['active' => 'Active', 'archive' => 'Archive', 'inactive' => 'Ina
                         <th class="sorting_paging">Created</th>
                         <th class="sorting_paging">Verified</th>
                         <th class="sorting_paging">Status</th>
+                        <th>Portal Access</th>
                         <th class="action_dvv"><i class=" fa fa-gavel"></i> Action</th>
                     </tr>
                 </thead>
@@ -82,6 +98,19 @@ $groupLabels = ['active' => 'Active', 'archive' => 'Archive', 'inactive' => 'Ina
                                 ?>
                             </td>
                             
+                            <td data-title="Portal Access">
+                                <?php if (\App\Service\SupervisorSetup::eligible(
+                                    (int)$datarecord->status, (int)$datarecord->activation_status, !empty($datarecord->password)
+                                )): ?>
+                                    <?= $this->Html->link(
+                                        empty($datarecord->password) ? 'Set up password' : 'Manage password',
+                                        ['controller' => 'Users', 'action' => 'supervisoraccess', $datarecord->slug],
+                                        ['class' => 'btn btn-sm btn-outline-primary']
+                                    ) ?>
+                                <?php else: ?>
+                                    Unavailable
+                                <?php endif; ?>
+                            </td>
                             <td data-title="Action">
                                 <?php
                                 if($datarecord->status == 2)

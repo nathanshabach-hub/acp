@@ -3,12 +3,17 @@
 .invoice-generator .invoice-summary { display: flex; flex-wrap: wrap; gap: 20px 40px; margin-bottom: 24px; }
 .invoice-generator .invoice-summary strong { display: block; color: #233e59; margin-bottom: 5px; }
 .invoice-generator .invoice-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
-.invoice-generator textarea { min-height: 150px; max-width: 700px; resize: vertical; }
+.invoice-generator .invoice-bank-details { max-width: 700px; min-width: 0; }
+.invoice-generator .invoice-bank-details legend { border: 0; font-size: 14px; font-weight: 700; margin-bottom: 12px; }
+.invoice-generator .invoice-bank-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.invoice-generator .invoice-bank-fields .input { min-width: 0; margin: 0; }
+.invoice-generator .invoice-bank-fields label { display: block; margin-bottom: 6px; }
 .invoice-generator .invoice-confirm { display: flex; gap: 10px; align-items: flex-start; margin: 20px 0; font-weight: normal; }
 .invoice-generator .invoice-confirm input { flex-shrink: 0; margin-top: 3px; }
 .invoice-generator h2 { font-size: 20px; margin-top: 0; }
 .invoice-generator .invoice-disclaimer { color: #526579; margin-top: 14px; }
 @media (max-width:767px) { .content-wrapper.invoice-generator { margin-left: 0 !important; } .invoice-generator .invoice-panel { padding: 18px; } }
+@media (max-width:767px) { .invoice-generator .invoice-bank-fields { grid-template-columns: 1fr; } }
 </style>
 <div class="invoice-generator">
         <div class="invoice-panel">
@@ -61,7 +66,23 @@
                 <p>Uses saved billing amounts, not current registration prices. No additional tax is added. The PDF uses the official Student Convention Invoice design.</p>
                 <?= $this->Form->create(null, ['url' => ['action' => 'invoice', $transaction['slug']]]) ?>
                 <?= $this->Form->hidden('operation', ['value' => 'generate']) ?>
-                <?= $this->Form->control('bank_details', ['type' => 'textarea', 'label' => 'Bank details to print on this invoice', 'required' => true, 'maxlength' => 700, 'class' => 'form-control', 'value' => is_string($bankDetails) ? $bankDetails : '', 'placeholder' => "Bank name\nAccount name\nBSB\nAccount number", 'aria-describedby' => 'invoice-bank-help']) ?>
+                <fieldset class="invoice-bank-details" aria-describedby="invoice-bank-help">
+                    <legend>Bank details to print on this invoice</legend>
+                    <div class="invoice-bank-fields">
+                        <?php foreach (['bank_name' => 'Bank name', 'account_name' => 'Account name', 'bsb' => 'BSB', 'account_number' => 'Account number'] as $name => $label): ?>
+                            <?= $this->Form->control('bank_details.' . $name, [
+                                'type' => 'text',
+                                'label' => $label,
+                                'required' => false,
+                                'maxlength' => 150,
+                                'class' => 'form-control',
+                                'value' => $bankDetails[$name] ?? '',
+                                'autocomplete' => 'off',
+                                'inputmode' => $name === 'account_number' ? 'numeric' : 'text',
+                            ]) ?>
+                        <?php endforeach; ?>
+                    </div>
+                </fieldset>
                 <p id="invoice-bank-help" class="invoice-disclaimer">Enter only the receiving account details intended for the recipient. Never enter banking passwords. Check carefully: these details will be saved on the invoice.</p>
                 <label class="invoice-confirm"><input type="checkbox" name="confirm_generate" value="1" required><span>I have checked the recipient, charges and bank details. Generate a uniquely numbered invoice dated today, due in 14 days. The saved invoice cannot be edited here.</span></label>
                 <div class="invoice-actions">

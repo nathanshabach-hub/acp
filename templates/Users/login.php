@@ -5,6 +5,10 @@
 		function toggleLoginMode() {
 			var selectedType = $("#user_type").val();
 			var isStudent = selectedType === "Student";
+			var isSupervisor = selectedType === "Teacher_Parent";
+			$(".js-supervisor-fields").toggle(isSupervisor);
+			$("#login-identity-label").text(isSupervisor ? "Email or Supervisor ID" : "Email Address");
+			$("#users-email-address").attr("placeholder", isSupervisor ? "Email or Supervisor ID" : "Email Address");
 
 			if (isStudent) {
 				$(".js-student-fields").show();
@@ -14,7 +18,7 @@
 			} else {
 				$(".js-student-fields").hide();
 				$(".js-standard-fields").show();
-				$("#users-email-address").addClass("required email");
+				$("#users-email-address").addClass("required").toggleClass("email", !isSupervisor);
 				$("#users-password").addClass("required");
 				$("#student_code").removeClass("required");
 			}
@@ -58,7 +62,7 @@
 							</div>
 
 							<div class="lables js-standard-fields">
-								<span class="col-4">Email Address</span>
+								<label id="login-identity-label" class="col-4" for="users-email-address">Email Address</label>
 								<?php echo $this->Form->input('Users.email_address', ['id' => 'users-email-address', 'label' => false, 'type' => 'text', 'autocomplete' => 'username', 'div' => false, 'class' => 'form-control required email', 'placeholder' => 'Email Address']); ?>
 							</div>
 
@@ -75,6 +79,10 @@
 							<div class="js-student-fields" style="display:none;">
                                 <p class="text-dark">First time signing in? <?= $this->Html->link('Create/setup password', ['action' => 'studentsetup'], ['class' => 'text-primary text-decoration-underline']) ?> using the single-use code supplied by your school.</p>
                                 <p class="text-dark">Forgotten your student password? Ask your school for a new setup code.</p>
+							</div>
+
+							<div class="js-supervisor-fields" style="display:none;">
+								<p class="text-dark"><?= $this->Html->link('Create or reset your supervisor password', ['action' => 'supervisorsetup'], ['class' => 'text-primary text-decoration-underline']) ?> with a setup code from your school.</p>
 							</div>
 
 							<div class="btns col-8 float-end">

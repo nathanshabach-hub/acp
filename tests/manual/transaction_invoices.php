@@ -286,7 +286,20 @@ try {
     @$dom->loadHTML($html);
     $xpath = new DOMXPath($dom);
     $check($xpath->query('//form//form')->length === 0, 'Invoice and payment forms are not nested');
-    $newController = new TransactionsController($request('invoice', 'POST', ['operation' => 'generate', 'bank_details' => $bank, 'confirm_generate' => '1']));
+    foreach (['bank_name' => 'Bank name', 'account_name' => 'Account name', 'bsb' => 'BSB', 'account_number' => 'Account number'] as $name => $label) {
+        $input = $xpath->query('//fieldset[contains(@class, "invoice-bank-details")]//input[@name="bank_details[' . $name . ']"]')->item(0);
+        $check($input !== null && $input->getAttribute('type') === 'text'
+            && $xpath->query('//label[@for="' . $input->getAttribute('id') . '"]')->item(0)?->textContent === $label,
+            $label . ' has a separate text input with a permanently visible associated label');
+    }
+    foreach ([[], ['bank_name' => ['invalid']]] as $invalidBank) {
+        (new TransactionsController($request('invoice', 'POST', [
+            'operation' => 'generate', 'bank_details' => $invalidBank, 'confirm_generate' => '1',
+        ])))->invoice($source['slug']);
+        $check($service->find($secondId) === null, 'Empty or malformed structured bank details cannot issue an invoice');
+    }
+    $bankFields = ['bank_name' => 'Test Bank', 'account_name' => 'Invoice Fixture', 'bsb' => '000-000', 'account_number' => '00123456'];
+    $newController = new TransactionsController($request('invoice', 'POST', ['operation' => 'generate', 'bank_details' => $bankFields, 'confirm_generate' => '1']));
     $newController->invoice($source['slug']);
     $second = $service->find($secondId);
     $check($newController->getResponse()->getStatusCode() === 302 && $second !== null, 'Confirmed admin generation POST issues and redirects successfully');
@@ -294,6 +307,8 @@ try {
         && str_contains($newController->getResponse()->getHeaderLine('Location'), 'invoice=open#generate-invoice'),
         'Generation returns to expanded invoice accordion rather than a separate page');
     $check($second['number'] !== $invoice['number'] && $second['data']['total'] === 0, 'Different transactions receive unique numbers including free registrations');
+    $check($second['data']['bank'] === "Bank name: Test Bank\nAccount name: Invoice Fixture\nBSB: 000-000\nAccount number: 00123456",
+        'Separate bank fields save in order with labels, preserving BSB formatting and leading account-number zeroes');
     $check((int)$db->execute('SELECT status FROM transactions WHERE id=?', [$secondId])->fetchColumn(0) === 2, 'Pending status is unchanged by controller generation');
     $check($second['emailed_at'] === null, 'Generating does not automatically email the school');
     (new \App\Service\TransactionCancellation($db))->cancel($source['slug'], 1, 'Remove unpaid invoice fixture');

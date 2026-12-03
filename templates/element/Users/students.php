@@ -4,21 +4,26 @@ $canArchiveStudents = $this->request->getSession()->read('user_type') === 'Schoo
 ?>
 <div class="admin_loader" id="loaderID"><?php echo $this->Html->image('loader_large_blue.gif');?></div>
 <?php if ($canArchiveStudents): ?>
-    <div class="dashboard-form">
-        <h3>Set up student logins in bulk</h3>
-        <p>Student IDs stay the same. Each student receives their own single-use setup code. You can print or download the list after issuing the codes.</p>
-        <?= $this->Form->create(null, ['url' => ['controller' => 'Users', 'action' => 'bulkstudentaccess']]) ?>
-        <input type="hidden" name="mode" value="without_password">
-        <button type="submit" class="btn btn-primary">Set up all active students without a password</button>
-        <p class="small mt-2 mb-0">Includes eligible students across every page, not just those displayed below. Students who already have a password are excluded. You will review and confirm before codes are issued.</p>
-        <?= $this->Form->end() ?>
-    </div>
+    <details class="supervisor-accordion">
+        <summary>
+            <span>Set up student logins in bulk</span>
+            <i class="fa fa-chevron-down supervisor-accordion-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="supervisor-accordion-content">
+            <p>Student IDs stay the same. Each student receives their own single-use setup code. You can print or download the list after issuing the codes.</p>
+            <?= $this->Form->create(null, ['url' => ['controller' => 'Users', 'action' => 'bulkstudentaccess']]) ?>
+            <input type="hidden" name="mode" value="without_password">
+            <button type="submit" class="btn btn-primary">Set up all active students without a password</button>
+            <p class="small mt-2 mb-0">Includes eligible students across every page, not just those displayed below. Students who already have a password are excluded. You will review and confirm before codes are issued.</p>
+            <?= $this->Form->end() ?>
+        </div>
+    </details>
 <?php endif; ?>
 <?php foreach ($groupLabels as $group => $label) {
     $users = $studentGroups[$group];
     $paging = $users->pagingParams();
     ?>
-    <details class="supervisor-accordion">
+    <details class="supervisor-accordion"<?= $group === 'active' ? ' open data-accordion-default-open' : '' ?>>
         <summary>
             <span><?= h($label) ?></span>
             <span class="supervisor-accordion-count"><?= (int)$paging['totalCount'] ?></span>

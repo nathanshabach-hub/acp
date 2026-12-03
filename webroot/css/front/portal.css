@@ -290,6 +290,12 @@
 .user-portal .table { --bs-table-striped-bg: #f8fafb; color: var(--portal-ink); border-color: var(--portal-line); font-size: 12px; margin-bottom: 0; }
 .user-portal .table > thead > tr > th { background: #edf2f5; color: #566d7c; border-color: var(--portal-line); padding: 14px 12px; font-size: 11px; font-weight: 650; vertical-align: middle; }
 .user-portal .table > tbody > tr > td { border-color: var(--portal-line); padding: 13px 12px; vertical-align: middle; }
+.user-portal .supervisor-payment-cell { min-width: 180px; }
+.user-portal .convention-payment-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; line-height: 1.4; }
+.user-portal .convention-payment-status strong { font-weight: 600; }
+.user-portal .school-payment-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; line-height: 1.4; }
+.user-portal .school-payment-check .form-check-input { float: none; flex: 0 0 16px; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.user-portal .school-payment-check label { margin: 0; cursor: pointer; }
 .user-portal .table a:not(.btn) { color: var(--portal-teal) !important; }
 .user-portal .pagination a { color: var(--portal-teal) !important; }
 .user-portal .pagination .active a { background: var(--portal-teal); color: #fff !important; }

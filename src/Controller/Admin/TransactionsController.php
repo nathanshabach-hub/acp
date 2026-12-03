@@ -191,6 +191,19 @@ class TransactionsController extends AppController {
                     $adminId = (int)$this->request->getSession()->read('admin_id');
                     if ($operation === 'generate') {
                         $bankDetails = $this->request->getData('bank_details');
+                        if (is_array($bankDetails)) {
+                            $lines = [];
+                            foreach (['bank_name' => 'Bank name', 'account_name' => 'Account name', 'bsb' => 'BSB', 'account_number' => 'Account number'] as $name => $label) {
+                                $value = $bankDetails[$name] ?? '';
+                                if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) {
+                                    throw new \DomainException('Enter valid text for ' . $label . '.');
+                                }
+                                if (trim($value) !== '') {
+                                    $lines[] = $label . ': ' . trim($value);
+                                }
+                            }
+                            $bankDetails = implode("\n", $lines);
+                        }
                         if (!is_string($bankDetails) || $this->request->getData('confirm_generate') !== '1') {
                             throw new \DomainException('Enter bank details and confirm the billing amounts before generating the invoice.');
                         }
@@ -225,7 +238,7 @@ class TransactionsController extends AppController {
         $transaction = $service->transaction($slug);
         $available = $service->available();
         $invoice = $service->find((int)$transaction['id']);
-        $bankDetails = '';
+        $bankDetails = [];
         $charges = null;
         if (!$invoice) {
             try {

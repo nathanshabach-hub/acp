@@ -47,8 +47,8 @@
                                 <td data-title="Convention"><?php echo $datarecord->Conventions['name'];?></td>
                                 <td data-title="Season Year"><?php echo $datarecord->season_year;?></td>
                                 <td data-title="Student"><?php echo $datarecord->Students['first_name'].' '.$datarecord->Students['middle_name'].' '.$datarecord->Students['last_name'];?></td>
-								<td data-title="Title"><?php echo $datarecord->mediafile_title;?></td>
-								<td data-title="Document"><?php echo $datarecord->mediafile_original_file_name;?></td>
+								<td data-title="Title"><?php echo h($datarecord->mediafile_title);?></td>
+								<td data-title="Document"><?php echo h($datarecord->mediafile_original_file_name);?></td>
 								
 								<?php
 								if($userDetails->user_type == "School")
@@ -73,20 +73,7 @@
                                 <td data-title="Created"><?php echo date('M d, Y', strtotime($datarecord->created)); ?></td>
                                 <td data-title="Action">
 									
-									<?php
-									$imgToShow = $datarecord->mediafile_file_system_name;
-									if(file_exists(UPLOAD_EVENTS_HEART_PATH.$imgToShow) && !empty($imgToShow))
-									{
-										echo '<a target="_blank" title="Click to view/download" href="'.DISPLAY_EVENTS_HEART_PATH.$imgToShow.'"><i class="fa fa-cloud-download"></i></a>';
-									}
-									?>
-									
-									<?php
-									if($userDetails->user_type == "School")
-									{
-										echo $this->Html->link('<i class="fa fa-trash-o"></i>', ['controller' => 'heartevents', 'action' => 'removedocument',$datarecord->slug], [ 'escape' => false, 'title' => 'Remove', 'class'=>'', 'confirm' => 'Are you sure you want to remove this document?']);
-									}
-									?>
+									<?php echo $this->element('Heartevents/document_actions', ['record' => $datarecord, 'userDetails' => $userDetails]); ?>
 									
                                 </td>
                                 
@@ -100,6 +87,7 @@
          
         
         <?php echo $this->Form->end(); ?>
+        <?php echo $this->fetch('postLink'); ?>
     
     </div>
 <?php } else { ?>

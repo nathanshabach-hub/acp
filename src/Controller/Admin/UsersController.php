@@ -10,6 +10,11 @@ use Cake\Collection\Collection;
 #[\AllowDynamicProperties]
 class UsersController extends AppController{
 
+    private const SCHOOL_CSV_COLUMNS = [
+        '#', 'BP Code', 'BP Name', 'Telephone 1', 'Telephone 2', 'E-Mail',
+        'Bill-to Street', 'Bill-to Block', 'Bill-to City', 'Bill-to Zip Code', 'Bill-to Country', 'Account Type',
+    ];
+
     public array $paginate = ['limit' => 50];
    
     public function initialize(): void{
@@ -254,16 +259,101 @@ class UsersController extends AppController{
     /*School Module*/
     
     public function index() {
-        $this->set('title', ADMIN_TITLE. 'Manage Schools/Homeschools');
+        return $this->schoolAccountsList(false);
+    }
+
+    public function hssp() {
+        return $this->schoolAccountsList(true);
+    }
+
+    public function saveaccounttypes() {
+        $this->request->allowMethod(['post']);
+        $admin = $this->getLoggedInAdmin();
+        if (!$admin || (int)$admin->status !== 1) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active administrator login required.');
+        }
+
+        $types = $this->request->getData('types');
+        $original = $this->request->getData('original');
+        $returnAction = $this->request->getData('return_action');
+        $keyword = $this->request->getData('keyword', '');
+        if (!is_array($types) || !is_array($original) || count($types) > 50
+            || count($types) !== count($original) || !in_array($returnAction, ['index', 'hssp'], true)
+            || !is_string($keyword)) {
+            throw new \Cake\Http\Exception\BadRequestException('Invalid account type submission.');
+        }
+
+        $changes = [];
+        foreach ($types as $id => $type) {
+            $id = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false || !array_key_exists($id, $original)
+                || !in_array($type, ['', 'school', 'hssp'], true)
+                || !in_array($original[$id], ['', 'school', 'hssp'], true)) {
+                throw new \Cake\Http\Exception\BadRequestException('Invalid account type submission.');
+            }
+            if ($type !== $original[$id]) {
+                $changes[$id] = ['type' => $type === '' ? null : $type, 'original' => $original[$id]];
+            }
+        }
+
+        if ($changes) {
+            $cases = [];
+            $conditions = [];
+            $caseParams = [];
+            $conditionParams = [];
+            foreach ($changes as $id => $change) {
+                $cases[] = 'WHEN ? THEN ?';
+                array_push($caseParams, $id, $change['type']);
+                if ($change['original'] === '') {
+                    $conditions[] = '(id = ? AND school_kind IS NULL)';
+                    $conditionParams[] = $id;
+                } else {
+                    $conditions[] = '(id = ? AND school_kind = ?)';
+                    array_push($conditionParams, $id, $change['original']);
+                }
+            }
+            $sql = 'UPDATE users SET school_kind = CASE id ' . implode(' ', $cases)
+                . " END WHERE user_type = 'School' AND (" . implode(' OR ', $conditions) . ')';
+            $updated = $this->Users->getConnection()->execute($sql, array_merge($caseParams, $conditionParams))->rowCount();
+            if ($updated !== count($changes)) {
+                $this->Flash->error("Saved $updated of " . count($changes) . ' account types. The others changed or are unavailable; review them and try again.');
+            } else {
+                $this->Flash->success("Saved $updated account type(s).");
+            }
+        } else {
+            $this->Flash->success('No account types were changed.');
+        }
+
+        $url = ['controller' => 'users', 'action' => $returnAction];
+        if ($keyword !== '') {
+            $url['?'] = ['keyword' => $keyword];
+        }
+        return $this->redirect($url);
+    }
+
+    private function schoolAccountsList(bool $isHssp) {
+        $admin = $this->getLoggedInAdmin();
+        if (!$admin || (int)$admin->status !== 1) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active administrator login required.');
+        }
+        $listTitle = $isHssp ? 'HSSP List' : 'Schools List';
+        $listAction = $isHssp ? 'hssp' : 'index';
+        $this->set(compact('listTitle', 'listAction'));
+        $this->set('title', ADMIN_TITLE . $listTitle);
         $this->viewBuilder()->setLayout('admin');
         $this->set('manageSchools', '1');
-        $this->set('schoolList', '1');
-        $this->set('canSuperAdminImpersonate', $this->canUseSuperAdminImpersonation($this->getLoggedInAdmin()));
+        $this->set($isHssp ? 'hsspList' : 'schoolList', '1');
+        $this->set('canSuperAdminImpersonate', $this->canUseSuperAdminImpersonation($admin));
         
         $separator = array();
         $condition = array();
         
         $condition['Users.user_type'] = 'School';
+        if ($isHssp) {
+            $condition['Users.school_kind'] = 'hssp';
+        } else {
+            $condition[] = ['OR' => ['Users.school_kind' => 'school', 'Users.school_kind IS' => null]];
+        }
 
         $sessAdminHeaderSeasonId = (int)$this->request->getSession()->read('sess_admin_header_season_id');
         if ($sessAdminHeaderSeasonId > 0) {
@@ -370,24 +460,31 @@ class UsersController extends AppController{
                 }
             }
             
-            if(isset($this->request->getData()['Users']['keyword']) && $this->request->getData()['Users']['keyword']!=''){
-              $keyword = trim($this->request->getData()['Users']['keyword']); 
-            }
-        }elseif($this->request->getParam('pass')){
-            if(isset($this->request->getParam('pass', [])[0]) && $this->request->getParam('pass', [])[0]!=''){
-                $searchArr = $this->request->getParam('pass', []);
-                foreach($searchArr as $val){
-                if (strpos($val, ":") !== false) {
-                   $vars  = explode(":",$val);
-                   ${$vars[0]}   = urldecode($vars[1]);
+            if ($this->request->getData('Users.keyword') !== null) {
+                $keyword = trim((string)$this->request->getData('Users.keyword'));
+                $query = $this->request->getQueryParams();
+                unset($query['page'], $query['keyword']);
+                if ($keyword !== '') {
+                    $query['keyword'] = $keyword;
                 }
-               }
+                $this->setRequest($this->getRequest()->withQueryParams($query));
+            }
+        } else {
+            $keyword = trim((string)$this->request->getQuery('keyword', ''));
+            foreach ($this->request->getParam('pass', []) as $value) {
+                if ($keyword === '' && str_starts_with($value, 'keyword:')) {
+                    $keyword = urldecode(substr($value, 8));
+                }
             }
         }
         
         if (isset($keyword) && $keyword != '') {
              $separator[] = 'keyword:' . urlencode($keyword);
-             $condition[] = "(Users.customer_code LIKE '%".addslashes($keyword)."%' OR  Users.first_name LIKE '%".addslashes($keyword)."%' OR  Users.email_address LIKE '%".addslashes($keyword)."%')";
+             $condition[] = ['OR' => [
+                 'Users.customer_code LIKE' => '%' . $keyword . '%',
+                 'Users.first_name LIKE' => '%' . $keyword . '%',
+                 'Users.email_address LIKE' => '%' . $keyword . '%',
+             ]];
              $this->set('keyword', $keyword);
         }
         
@@ -395,8 +492,15 @@ class UsersController extends AppController{
         $this->set('separator',$separator);
         $usersQuery = $this->Users->find()
             ->where($condition)
-            ->order(['Users.id' => 'DESC']);
+            ->orderBy(['Users.id' => 'DESC']);
         $users = $this->paginate($usersQuery, ['limit' => 50]);
+        $this->setRequest($this->getRequest()->withAttribute('paging', ['Users' => [
+            'page' => $users->currentPage(),
+            'current' => $users->count(),
+            'count' => $users->totalCount(),
+            'prevPage' => $users->hasPrevPage(),
+            'nextPage' => $users->hasNextPage(),
+        ] + $users->pagingParams()]));
         $this->set('users', $users);
 
         $schoolIdsForPage = [];
@@ -409,6 +513,8 @@ class UsersController extends AppController{
             $this->viewBuilder()->disableAutoLayout();
             $this->viewBuilder()->setTemplatePath('Element' . DS . 'Admin/Users');
             $this->render('index');
+        } else {
+            $this->viewBuilder()->setTemplate('index');
         }
     }
     
@@ -434,16 +540,16 @@ class UsersController extends AppController{
         }
     }
     
-    public function archiveuser($slug=null) {
+    public function archiveuser($slug=null, $returnAction='index') {
         $this->Users->updateAll(['status' => '2'], ["slug"=>$slug]);
         $this->Flash->success('School details archived successfully.');
-        $this->redirect(['controller'=>'users', 'action' => 'index']);
+        return $this->redirect(['controller'=>'users', 'action' => $returnAction === 'hssp' ? 'hssp' : 'index']);
     }
     
-    public function restoreuser($slug=null) {
+    public function restoreuser($slug=null, $returnAction='index') {
         $this->Users->updateAll(['status' => '1'], ["slug"=>$slug]);
         $this->Flash->success('School details restored successfully.');
-        $this->redirect(['controller'=>'users', 'action' => 'index']);
+        return $this->redirect(['controller'=>'users', 'action' => $returnAction === 'hssp' ? 'hssp' : 'index']);
     }
     
     public function resetaccount($slug=null) {
@@ -458,6 +564,10 @@ class UsersController extends AppController{
     }
     
     public function add() {
+        $admin = $this->getLoggedInAdmin();
+        if (!$admin || (int)$admin->status !== 1) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active administrator login required.');
+        }
         $this->set('title', ADMIN_TITLE . 'Add School/Homeschool');
         $this->viewBuilder()->setLayout('admin');
         $this->set('manageSchools', '1');
@@ -466,7 +576,15 @@ class UsersController extends AppController{
         $users = $this->Users->newEntity([]);
         if ($this->request->is('post')) {
             
-            $data = $this->Users->patchEntity($users, $this->request->getData(), ['validate' => 'add']);
+            $input = (array)$this->request->getData('Users', []);
+            $kind = $input['school_kind'] ?? null;
+            if (!in_array($kind, ['school', 'hssp'], true)) {
+                throw new \Cake\Http\Exception\BadRequestException('Select School or HSSP.');
+            }
+            $fields = ['customer_code', 'first_name', 'middle_name', 'phone', 'phone2', 'email_address',
+                'bill_to_street', 'bill_to_block', 'bill_to_city', 'bill_to_zip', 'bill_to_country'];
+            $data = $this->Users->patchEntity($users, array_intersect_key($input, array_flip($fields)), ['validate' => 'add']);
+            $data->school_kind = $kind;
             if (count($data->getErrors()) == 0) {
 
                 $flagCheck = 1;
@@ -475,7 +593,7 @@ class UsersController extends AppController{
                 if($checkCCode)
                 {
                     $flagCheck = 0;
-                    $this->Flash->success('Customer code already exists.');
+                    $this->Flash->error('Customer code already exists.');
                 }
                 
                 if($flagCheck == 1)
@@ -490,12 +608,13 @@ class UsersController extends AppController{
                     $data->modified = date('Y-m-d H:i:s');
                     if ($this->Users->save($data)) {
                         $this->Flash->success('School details added successfully. School admin need to verify account from front end.');
-                        $this->redirect(['controller' => 'users', 'action' => 'index']);
+                        return $this->redirect(['controller' => 'users', 'action' => $kind === 'hssp' ? 'hssp' : 'index']);
                     }
+                    $this->Flash->error('Could not save the account. Please check the details and try again.');
                 }
                 
             } else {
-                // $this->Flash->error('Please below listed errors.');
+                $this->Flash->error('Please check the account details and try again.');
             }
         }
         $this->set('users', $users);
@@ -562,26 +681,34 @@ class UsersController extends AppController{
     }
     
     public function edit($slug=null){
+        $admin = $this->getLoggedInAdmin();
+        if (!$admin || (int)$admin->status !== 1) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active administrator login required.');
+        }
         $this->set('title', ADMIN_TITLE. 'Edit School');
         $this->viewBuilder()->setLayout('admin');
         
         $this->set('manageSchools', '1');
-        $this->set('schoolList', '1');
-       
-        if($slug){
-            $userD = $this->Users->find()->where(['Users.slug' => $slug])->first();
-            $uid = $userD->id;
-            $this->set('userD', $userD);
-        }
-        $users = $this->Users->get($uid);
+        $userD = $this->Users->find()->where(['Users.slug' => $slug, 'Users.user_type' => 'School'])->firstOrFail();
+        $this->set($userD->school_kind === 'hssp' ? 'hsspList' : 'schoolList', '1');
+        $this->set('userD', $userD);
+        $users = $this->Users->get($userD->id);
         if ($this->request->is(['post', 'put'])) {
-            if(empty($this->request->getData()['Users']['password'])){
-                unset($this->request->getData()['Users']['password']);
+            $input = (array)$this->request->getData('Users', []);
+            if (array_key_exists('school_kind', $input)) {
+                $kind = $input['school_kind'];
+                if (!in_array($kind, ['', 'school', 'hssp'], true)) {
+                    throw new \Cake\Http\Exception\BadRequestException('Invalid account classification.');
+                }
+                $users->school_kind = $kind === '' ? null : $kind;
             }
-            $data = $this->Users->patchEntity($users, $this->request->getData());
+            $oldEmail = $users->email_address;
+            $fields = ['first_name', 'middle_name', 'phone', 'phone2', 'email_address',
+                'bill_to_street', 'bill_to_block', 'bill_to_city', 'bill_to_zip', 'bill_to_country'];
+            $data = $this->Users->patchEntity($users, array_intersect_key($input, array_flip($fields)));
             
             $flagCheck = 1;
-            if($data->email_address_old != $data->email_address)
+            if($oldEmail != $data->email_address)
             {
                 $checkUE = $this->Users->find()->where(['Users.email_address' => $data->email_address])->first();
                 if($checkUE)
@@ -600,9 +727,11 @@ class UsersController extends AppController{
             
             if(count($data->getErrors()) == 0 && $flagCheck == 1){
                
-                if(isset($this->request->getData()['Users']['password']) && $this->request->getData()['Users']['password'] !=''){
-                    $new_password = $this->request->getData()['Users']['password'];
-                    unset($this->request->getData()['Users']['password']);
+                if (!empty($input['password'])) {
+                    if (!is_string($input['password']) || $input['password'] !== ($input['confirm_password'] ?? null)) {
+                        throw new \Cake\Http\Exception\BadRequestException('Passwords must match.');
+                    }
+                    $new_password = $input['password'];
                     $salt = uniqid(mt_rand(), true);
                     $password = crypt($new_password, '$2a$07$' . $salt . '$');
                     $data->password = $password;
@@ -610,16 +739,13 @@ class UsersController extends AppController{
                 
                 if ($this->Users->save($data)) {
                     $this->Flash->success('School details updated successfully.');
-                    $this->redirect(['controller'=>'users', 'action' => 'index']);
+                    return $this->redirect(['controller'=>'users', 'action' => $data->school_kind === 'hssp' ? 'hssp' : 'index']);
                 }
+                $this->Flash->error('Could not save the account. Please check the details and try again.');
                 
-            }else{
-                if(empty($this->request->getData()['Users']['password'])){
-                    $this->request->getData()['Users']['password'] = ''; 
-                }
+            } elseif (count($data->getErrors()) > 0) {
+                $this->Flash->error('Please check the account details and try again.');
             }
-        }else{
-             $this->request->getData()['Users']['password'] = '';
         }
         $this->set('users', $users);
     }
@@ -1212,150 +1338,224 @@ class UsersController extends AppController{
     
     
     /* CSV Functions */
+    public function exportschoolscsv()
+    {
+        $this->request->allowMethod(['get']);
+        $admin = $this->getLoggedInAdmin();
+        if (!$admin || (int)$admin->status !== 1) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active administrator login required.');
+        }
+
+        $schools = $this->Users->find()
+            ->select(['id', 'customer_hash_from_csv', 'customer_code', 'first_name', 'phone', 'phone2',
+                'email_address', 'bill_to_street', 'bill_to_block', 'bill_to_city', 'bill_to_zip', 'bill_to_country', 'school_kind'])
+            ->where(['Users.user_type' => 'School'])
+            ->orderBy(['Users.id' => 'DESC'])
+            ->all()
+            ->toList();
+        $stream = fopen('php://temp', 'w+');
+        if ($stream === false) {
+            throw new \RuntimeException('Unable to prepare the schools CSV.');
+        }
+        try {
+            $writeRow = static function (array $row) use ($stream): void {
+                if (fputcsv($stream, $row, ',', '"', '') === false) {
+                    throw new \RuntimeException('Unable to write the schools CSV.');
+                }
+            };
+            $safe = static function ($value): string {
+                $value = (string)$value;
+                return preg_match('/\A(?:[\x00-\x20]*[=+\-@]|[\t\r\n])/', $value) ? "'" . $value : $value;
+            };
+            if (fwrite($stream, "\xEF\xBB\xBF") === false) {
+                throw new \RuntimeException('Unable to write the schools CSV.');
+            }
+            $writeRow(self::SCHOOL_CSV_COLUMNS);
+            foreach ($schools as $school) {
+                $writeRow([
+                    $safe($school->customer_hash_from_csv), $safe($school->customer_code), $safe($school->first_name),
+                    $safe($school->phone), $safe($school->phone2), $safe($school->email_address),
+                    $safe($school->bill_to_street), $safe($school->bill_to_block), $safe($school->bill_to_city),
+                    $safe($school->bill_to_zip), $safe($school->bill_to_country),
+                    match ($school->school_kind) {
+                        'school' => 'School', 'hssp' => 'HSSP', null => 'Unclassified',
+                        default => throw new \UnexpectedValueException('Invalid account classification.'),
+                    },
+                ]);
+            }
+            rewind($stream);
+            $content = stream_get_contents($stream);
+            if ($content === false) {
+                throw new \RuntimeException('Unable to read the schools CSV.');
+            }
+        } finally {
+            fclose($stream);
+        }
+
+        return $this->response->withType('csv')
+            ->withDownload('schools_' . date('Ymd') . '.csv')
+            ->withHeader('Cache-Control', 'private, no-store, max-age=0')
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withStringBody($content);
+    }
+
     public function downloadcsvformat() {
-        
-        $filename = "schools_standard_csv_format.csv";
-        $dataArray = array();
-        
-        $dataArray[] = array('7732','TEMP001','A B Customer','38815777','','mikaelawaqa@accelerate.edu.au','8-12 Business Drive','','Narangba','4504','AU');
-        $dataArray[] = array('7733','TEMP002','X Y Customer','34532456','','abc@accelerate.edu.au','12-13 Business Drive','','Narangba','4504','AU');
-        
-        $delimiter = ",";
-         
-        $f = fopen('php://memory', 'w'); 
-         
-        $fields = array('#','BP Code','BP Name','Telephone 1','Telephone 2','E-Mail','Bill-to Street','Bill-to Block','Bill-to City','Bill-to Zip Code','Bill-to Country');
-        fputcsv($f, $fields, $delimiter); 
-         
-        foreach($dataArray as $datarecord)
-        {	
-            fputcsv($f, $datarecord, $delimiter);
-        } 
-         
-        fseek($f, 0); 
-         
-        header('Content-Type: text/csv'); 
-        header('Content-Disposition: attachment; filename="' . $filename . '";'); 
-         
-        fpassthru($f); 
-        
-        exit;
+        $this->request->allowMethod(['get']);
+        $stream = fopen('php://temp', 'w+');
+        if ($stream === false) {
+            throw new \RuntimeException('Unable to prepare the CSV template.');
+        }
+        try {
+            $rows = [
+                self::SCHOOL_CSV_COLUMNS,
+                ['7732','TEMP001','A B Customer','38815777','','mikaelawaqa@accelerate.edu.au','8-12 Business Drive','','Narangba','4504','AU','School'],
+                ['7733','TEMP002','X Y Customer','34532456','','abc@accelerate.edu.au','12-13 Business Drive','','Narangba','4504','AU','HSSP'],
+            ];
+            foreach ($rows as $row) {
+                if (fputcsv($stream, $row, ',', '"', '') === false) {
+                    throw new \RuntimeException('Unable to write the CSV template.');
+                }
+            }
+            rewind($stream);
+            $content = stream_get_contents($stream);
+            if ($content === false) {
+                throw new \RuntimeException('Unable to read the CSV template.');
+            }
+        } finally {
+            fclose($stream);
+        }
+        return $this->response->withType('csv')
+            ->withDownload('schools_standard_csv_format.csv')
+            ->withStringBody($content);
     }
     
     public function csvimport() {
+        $admin = $this->getLoggedInAdmin();
+        if (!$admin || (int)$admin->status !== 1) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active administrator login required.');
+        }
         $this->set('title', ADMIN_TITLE . 'Import CSV');
         $this->viewBuilder()->setLayout('admin');
         $this->set('manageSchools', '1');
         $this->set('schoolImport', '1');
-        
-        $users = $this->Users->newEntity([]);
-        if ($this->request->is('post')) {
-            
-            $data = $this->Users->patchEntity($users, $this->request->getData());
-            if (count($data->getErrors()) == 0) {
+        $this->set('users', $this->Users->newEntity([]));
+        if (!$this->request->is('post')) {
+            return;
+        }
 
-                if(!empty($this->request->getData()['Users']['csv_file']['name'])){
-                    $specialCharacters = array('#', '$', '%', '@', '+', '=', '\\', '/', '"', ' ', "'", ':', '~', '`', '!', '^', '*', '(', ')', '|', "'", "&");
-                    $toReplace = "-";
-                    $this->request->getData()['Users']['csv_file']['name'] = str_replace($specialCharacters, $toReplace, $this->request->getData()['Users']['csv_file']['name']);
-                    $imageArray = $this->request->getData()['Users']['csv_file'];
-                    $returnedUploadImageArray = $this->PImage->upload($imageArray, UPLOAD_SCHOOLS_CSV_PATH);                     
-                     
-                    $csv_file_system_name 	=  $returnedUploadImageArray[0];
-                    $csv_original_name 		= 	$this->request->getData()['Users']['csv_file']['name'];
-                    
-                    $filename = UPLOAD_SCHOOLS_CSV_PATH.$csv_file_system_name;
-                    
-                    $cntrTotalRecords 		= 0;
-                    $cntrCustCodeExists 	= 0;
-                    $cntrCustEmailExists 	= 0;
-                    $cntrRecordsImport 		= 0;
-                    
-                    $file = fopen($filename, "r");
-                    while (($getData = fgetcsv($file, 10000, ",")) !== FALSE)
-                    {
-                        if($cntrTotalRecords>0)
-                        {	
-                            $flagCheck = 1;
-                            
-                            $checkCCode = $this->Users->find()->where(['Users.customer_code' => $getData[1]])->first();
-                            if($checkCCode)
-                            {
-                                $cntrCustCodeExists++;
-                                $flagCheck = 0;
-                            }
-                            
-                            if($flagCheck == 1)
-                            {
-                                $checkEmail = $this->Users->find()->where(['Users.email_address' => $getData[5]])->first();
-                                if($checkEmail)
-                                {
-                                    $cntrCustEmailExists++;
-                                    $flagCheck = 0;
-                                }
-                            }
-                            
-                            if($flagCheck == 1)
-                            {
-                                $users = $this->Users->newEntity([]);
-                                $dataU = $this->Users->patchEntity($users, array());
-                                
-                                $dataU->slug 							= $this->getSlug($getData[2] . ' ' . time(), 'Users');
-                                $dataU->user_type						= "School";
-                                $dataU->status							= 1;
-                                $dataU->activation_status				= 0;
-                                
-                                $dataU->customer_hash_from_csv			= $getData[0];
-                                $dataU->customer_code					= $getData[1];
-                                $dataU->first_name						= $getData[2];
-                                $dataU->phone							= $getData[3];
-                                $dataU->phone2							= $getData[4];
-                                $dataU->email_address					= $getData[5];
-                                $dataU->bill_to_street					= $getData[6];
-                                $dataU->bill_to_block					= $getData[7];
-                                $dataU->bill_to_city					= $getData[8];
-                                $dataU->bill_to_zip						= $getData[9];
-                                $dataU->bill_to_country					= $getData[10];
-                                
-                                $user_password = rand(1000,33455678899000);
-                                $salt = uniqid(mt_rand(), true);
-                                $dataU->password = crypt($user_password, '$2a$07$' . $salt . '$');
-                                $dataU->created 				= date('Y-m-d H:i:s');
-
-                                $resultU = $this->Users->save($dataU);
-                                
-                                $cntrRecordsImport++;
-                            }
-                        }
-                        
-                        $cntrTotalRecords++;
-                    }
-                    
-                    @unlink($filename);
-                    
-                    $this->Flash->success("Total records in csv file = ".($cntrTotalRecords-1));
-                    if($cntrCustCodeExists > 0)
-                    {
-                        $this->Flash->error("Customer code already exists = ".$cntrCustCodeExists);
-                    }
-                    
-                    if($cntrCustEmailExists > 0)
-                    {
-                        $this->Flash->error("Email already exists = ".$cntrCustEmailExists);
-                    }
-                    
-                    $this->Flash->success("Total records import = ".$cntrRecordsImport);
-                    $this->redirect(['controller'=>'users', 'action' => 'index']);
-                     
+        $upload = $this->request->getData('Users.csv_file');
+        if (!$upload instanceof \Psr\Http\Message\UploadedFileInterface || $upload->getError() !== UPLOAD_ERR_OK
+            || !$upload->getSize() || strtolower(pathinfo((string)$upload->getClientFilename(), PATHINFO_EXTENSION)) !== 'csv') {
+            $this->Flash->error('Please choose a valid, non-empty CSV file.');
+            return;
+        }
+        $stream = $upload->getStream();
+        if (!$stream->isSeekable()) {
+            $this->Flash->error('The uploaded CSV could not be read. Please try again.');
+            return;
+        }
+        $stream->rewind();
+        $file = $stream->detach();
+        if (!is_resource($file)) {
+            throw new \RuntimeException('Unable to read the uploaded CSV.');
+        }
+        try {
+            $header = fgetcsv($file, 0, ',', '"', '');
+            if ($header === false || count($header) < 11) {
+                $this->Flash->error('Invalid CSV format. Please use Download CSV Format.');
+                return;
+            }
+            $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string)$header[0]);
+            if (strtolower(trim((string)$header[0])) === 'id'
+                && strtolower(trim((string)$header[1])) === 'customer code'
+                && strtolower(trim((string)$header[2])) === 'school/hssp name') {
+                $this->Flash->error('This older schools export has different columns. Please download a new export or use Download CSV Format.');
+                return;
+            }
+            $hasAccountType = isset($header[11]) && strtolower(trim((string)$header[11])) === 'account type';
+            $rowNumber = 1;
+            while (($row = fgetcsv($file, 0, ',', '"', '')) !== false) {
+                $rowNumber++;
+                if ($row === [null]) {
+                    continue;
                 }
-                else
-                {
-                    $this->Flash->error('CSV import process failed.');
-                    $this->redirect(['controller'=>'users', 'action' => 'index']);
+                if (count($row) < 11 || trim((string)$row[1]) === '' || trim((string)$row[2]) === '' || trim((string)$row[5]) === '') {
+                    $this->Flash->error("CSV record $rowNumber is incomplete. No accounts were imported; please use Download CSV Format.");
+                    return;
+                }
+                $kind = $hasAccountType ? strtolower(trim((string)($row[11] ?? ''))) : '';
+                if (!in_array($kind, ['', 'school', 'hssp', 'unclassified'], true)) {
+                    $this->Flash->error("CSV record $rowNumber has an invalid Account Type. Use School, HSSP or leave it blank. No accounts were imported.");
+                    return;
                 }
             }
+            if (!rewind($file) || fgetcsv($file, 0, ',', '"', '') === false) {
+                throw new \RuntimeException('Unable to reread the uploaded CSV.');
+            }
+            $total = $imported = $duplicateCode = $duplicateEmail = $failed = 0;
+            try {
+                while (($row = fgetcsv($file, 0, ',', '"', '')) !== false) {
+                    if ($row === [null]) {
+                        continue;
+                    }
+                    $total++;
+                    if ($this->Users->exists(['customer_code' => $row[1]])) {
+                        $duplicateCode++;
+                        continue;
+                    }
+                    if ($this->Users->exists(['email_address' => $row[5]])) {
+                        $duplicateEmail++;
+                        continue;
+                    }
+                    $user = $this->Users->newEntity([]);
+                    $user->slug = $this->getSlug($row[2] . ' ' . time(), 'Users');
+                    $user->user_type = 'School';
+                    $kind = $hasAccountType ? strtolower(trim((string)($row[11] ?? ''))) : '';
+                    $user->school_kind = in_array($kind, ['school', 'hssp'], true) ? $kind : null;
+                    $user->status = 1;
+                    $user->activation_status = 0;
+                    $user->customer_hash_from_csv = $row[0];
+                    $user->customer_code = $row[1];
+                    $user->first_name = $row[2];
+                    $user->phone = $row[3];
+                    $user->phone2 = $row[4];
+                    $user->email_address = $row[5];
+                    $user->bill_to_street = $row[6];
+                    $user->bill_to_block = $row[7];
+                    $user->bill_to_city = $row[8];
+                    $user->bill_to_zip = $row[9];
+                    $user->bill_to_country = $row[10];
+                    $user->password = crypt((string)random_int(1000, 33455678899000), '$2a$07$' . uniqid(mt_rand(), true) . '$');
+                    $user->created = date('Y-m-d H:i:s');
+                    if ($this->Users->save($user)) {
+                        $imported++;
+                    } else {
+                        $failed++;
+                    }
+                }
+            } catch (\PDOException $error) {
+                \Cake\Log\Log::error('School CSV import stopped after ' . $imported . ' saved records: ' . $error->getMessage());
+                $this->Flash->error("Import stopped after saving $imported records due to a database error. Review the list before retrying.");
+                return $this->redirect(['controller' => 'users', 'action' => 'index']);
+            }
+        } finally {
+            fclose($file);
         }
-        $this->set('users', $users);
+        $this->Flash->success("Total records in CSV file = $total");
+        if ($duplicateCode > 0) {
+            $this->Flash->error("Customer code already exists = $duplicateCode");
+        }
+        if ($duplicateEmail > 0) {
+            $this->Flash->error("Email already exists = $duplicateEmail");
+        }
+        if (!$hasAccountType && count($header) > 11) {
+            $this->Flash->error('The twelfth column was not named Account Type; new accounts were left Unclassified.');
+        }
+        if ($failed > 0) {
+            $this->Flash->error("Records that could not be saved = $failed");
+        }
+        $this->Flash->success("Total records imported = $imported");
+        return $this->redirect(['controller' => 'users', 'action' => 'index']);
     }
     
     
@@ -1492,7 +1692,7 @@ class UsersController extends AppController{
     }
 
     public function verifyaccount($slug=null, $returnAction='index') {
-        $allowedActions = ['index', 'teachers', 'judges', 'pendingjudges'];
+        $allowedActions = ['index', 'hssp', 'teachers', 'judges', 'pendingjudges'];
         $user = $this->Users->find()->where([
             'Users.slug' => $slug,
             'Users.user_type IN' => ['School', 'Teacher_Parent', 'Judge']
@@ -1513,7 +1713,7 @@ class UsersController extends AppController{
     }
 
     public function unverifyaccount($slug=null, $returnAction='index') {
-        $allowedActions = ['index', 'teachers', 'judges', 'pendingjudges'];
+        $allowedActions = ['index', 'hssp', 'teachers', 'judges', 'pendingjudges'];
         $user = $this->Users->find()->where([
             'Users.slug' => $slug,
             'Users.user_type IN' => ['School', 'Teacher_Parent', 'Judge']

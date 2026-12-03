@@ -54,9 +54,11 @@ if(empty($users->user_timezone))
                     <div class="box-body">
 					
 					<div class="form-group">
-                      <label class="col-sm-2 control-label">CSV File <span class="require">*</span></label>
+                      <label class="col-sm-2 control-label" for="csv_file">CSV File <span class="require">*</span></label>
                       <div class="col-sm-10">
-                          <?php echo $this->Form->input('Users.csv_file', ['id'=>'csv_file', 'label'=>false, 'type'=>'file',  'div'=>false, 'class'=>'form-control required', 'placeholder'=>'CSV File', 'onchange'=>'imageValidation()']); ?>
+                          <?php echo $this->Form->input('Users.csv_file', ['id'=>'csv_file', 'label'=>false, 'type'=>'file', 'accept'=>'.csv,text/csv', 'div'=>false, 'class'=>'form-control required', 'placeholder'=>'CSV File', 'onchange'=>'imageValidation()']); ?>
+                          <p>Use Download CSV Format or a new all-schools export. Existing customer codes and email addresses are skipped, not updated.</p>
+                          <p>For Account Type, enter School or HSSP, or leave it blank for Unclassified.</p>
                       </div>
                     </div>
 					
@@ -95,10 +97,9 @@ if(empty($users->user_timezone))
         
         if (filename != '') {
             var ext = getExt(filename);
-            ext = ext.toLowerCase();
-            var checktype = in_array(ext, filetype);
+            var checktype = ext && in_array(ext, filetype);
             if (!checktype) {
-                alert(ext + " file not allowed.");
+                alert("Please select a CSV file.");
 				document.getElementById("csv_file").value = "";
                 return false;
             } else {

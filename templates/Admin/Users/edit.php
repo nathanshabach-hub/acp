@@ -26,6 +26,12 @@
                 <div class="form-horizontal">
                     <div class="box-body">
 					
+                    <div class="form-group">
+                      <label class="col-sm-2 control-label" for="school-kind">Account Type</label>
+                      <div class="col-sm-10">
+                          <?php echo $this->Form->select('Users.school_kind', ['' => 'Unclassified', 'school' => 'School', 'hssp' => 'HSSP'], ['id' => 'school-kind', 'value' => $users->school_kind ?? '', 'class' => 'form-control']); ?>
+                      </div>
+                    </div>
 					<div class="form-group">
                       <label class="col-sm-2 control-label">Customer Code <span class="require">*</span></label>
                       <div class="col-sm-10">
@@ -108,7 +114,7 @@
                     <div class="form-group">
                       <label class="col-sm-2 control-label">Password <span class="require"></span></label>
                       <div class="col-sm-10">
-                          <?php echo $this->Form->input('Users.password', ['id'=>'users-password', 'label'=>false, 'type'=>'password',  'div'=>false, 'class'=>'form-control', 'placeholder'=>'Password']); ?>
+                          <?php echo $this->Form->input('Users.password', ['id'=>'users-password', 'label'=>false, 'type'=>'password', 'value'=>'', 'div'=>false, 'class'=>'form-control', 'placeholder'=>'Password']); ?>
                           <em class="bugdm">* Note: If You want to change User's password, only then fill password below otherwise leave it blank.</em>
                       </div>
                     </div>
@@ -116,7 +122,7 @@
                     <div class="form-group">
                       <label class="col-sm-2 control-label">Confirm Password <span class="require"></span></label>
                       <div class="col-sm-10">
-                          <?php echo $this->Form->input('Users.confirm_password', ['id'=>'users-confirm-password', 'label'=>false, 'type'=>'password',  'div'=>false, 'class'=>'form-control', 'placeholder'=>'Confirm Password', 'data-rule-equalto'=>'#users-password']); ?>
+                          <?php echo $this->Form->input('Users.confirm_password', ['id'=>'users-confirm-password', 'label'=>false, 'type'=>'password', 'value'=>'', 'div'=>false, 'class'=>'form-control', 'placeholder'=>'Confirm Password', 'data-rule-equalto'=>'#users-password']); ?>
                       </div>
                     </div>
 					
@@ -126,7 +132,7 @@
                         <label class="col-sm-2 control-label" for="inputPassword3">&nbsp;</label>
                         <?php echo $this->Form->input('Users.id', ['label'=>false, 'type'=>'hidden']); ?>
                         <?php echo $this->Form->button('Save', ['type'=>'submit', 'class' => 'btn btn-info', 'div'=>false]); ?>
-                        <?php echo $this->Html->link('Cancel', ['controller'=>'users', 'action' => 'index'], ['class'=>'btn btn-default canlcel_le']); ?>
+                        <?php echo $this->Html->link('Cancel', ['controller'=>'users', 'action' => $userD->school_kind === 'hssp' ? 'hssp' : 'index'], ['class'=>'btn btn-default canlcel_le']); ?>
                     </div>
                   </div>
                 </div>

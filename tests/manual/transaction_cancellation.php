@@ -127,8 +127,8 @@ try {
         && $after['pendingPaymentStudents'] === $before['pendingPaymentStudents'] + 1,
         'Cancelled student is available again in real school summary');
     $check($after['alreadyPaidTeachers'] === $before['alreadyPaidTeachers'] - 1
-        && $after['pendingPaymentTeachers'] === $before['pendingPaymentTeachers'] + 1,
-        'Cancelled supervisor is available again in real school summary');
+        && $after['pendingPaymentTeachers'] === $before['pendingPaymentTeachers'],
+        'Cancelling an unlinked supervisor line does not change school-paid eligibility');
     $reject(fn() => $service->cancel($source['slug'], 1, 'Again'), 'Repeat cancellation rejected');
     $source['status'] = 2;
     $source['slug'] .= '-confirm';
@@ -203,8 +203,8 @@ try {
         && $afterConfirmedDelete['pendingPaymentStudents'] === $beforeConfirmedDelete['pendingPaymentStudents'] + 1,
         'Confirmed student billing is released in school summary');
     $check($afterConfirmedDelete['alreadyPaidTeachers'] === $beforeConfirmedDelete['alreadyPaidTeachers'] - 1
-        && $afterConfirmedDelete['pendingPaymentTeachers'] === $beforeConfirmedDelete['pendingPaymentTeachers'] + 1,
-        'Confirmed supervisor billing is released in school summary');
+        && $afterConfirmedDelete['pendingPaymentTeachers'] === $beforeConfirmedDelete['pendingPaymentTeachers'],
+        'Deleting an unlinked supervisor line does not change school-paid eligibility');
     $source['slug'] .= '-legacy';
     $db->execute('INSERT INTO transactions (`' . implode('`,`', array_keys($source)) . '`) VALUES (' .
         implode(',', array_fill(0, count($source), '?')) . ')', array_values($source));

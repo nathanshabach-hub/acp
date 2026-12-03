@@ -207,7 +207,7 @@
 					<label for="event_document">Upload File</label>
 					<div class="input">
 					<?php echo $this->Form->input('Heartevents.event_document', ['id' => 'event_document', 'label' => false, 'type' => 'file', 'div' => false, 'class' => 'form-control required', 'onchange' => 'imageValidation()']); ?>
-					<span class="help_text">pdf, doc, docx, png, jpg and jpeg files allowed.</span>
+					<span class="help_text">PDF, DOC, DOCX, PNG, JPG and JPEG files allowed, up to 10 MB. Files are stored privately.</span>
 					</div>
 				</div>
 

@@ -1,11 +1,13 @@
 /vendor/*
 /vendors/
+/node_modules/
 /config/app.php
 /config/deployment.local.php
 /config/deployment.demo.php
 /config/deployment.live.php
 /config/password_reset.local.php
 /tmp/*
+/private/
 /logs/*
 /.local-mysql/
 /.venv/

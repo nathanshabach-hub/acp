@@ -8,6 +8,7 @@ use Cake\Core\Configure;
 use Cake\Core\Configure\Engine\PhpConfig;
 use App\Utility\LegacyEmail as Email;
 use Cake\I18n\I18n;
+use App\Service\SchoolSupervisorFeePayments;
 
 #[AllowDynamicProperties]
 class TransactionsController extends AppController {
@@ -42,8 +43,15 @@ class TransactionsController extends AppController {
 	
 	public function paymentsummary() {
 
-        $this->userLoginCheck();
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
         $this->schoolAdminLoginCheck();
+        if ($this->request->getSession()->read('user_type') !== 'School') {
+            throw new \Cake\Http\Exception\ForbiddenException('School account required.');
+        }
+        $this->response = $this->response->withHeader('Cache-Control', 'private, no-store, max-age=0');
 		
         $this->set("title_for_layout", "Payment Summary" . TITLE_FOR_PAGES);
         $this->viewBuilder()->setLayout('home');
@@ -53,8 +61,14 @@ class TransactionsController extends AppController {
 		$user_id = $this->request->getSession()->read("user_id");
 		$userDetails = null;
 		if (!empty($user_id)) {
-			$userDetails = $this->Users->find()->where(['Users.id' => $user_id])->first();
+			$userDetails = $this->Users->find()->where([
+                'Users.id' => $user_id, 'Users.user_type' => 'School',
+                'Users.status' => 1, 'Users.activation_status' => 1,
+            ])->first();
 		}
+        if (!$userDetails) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active school account required.');
+        }
         $this->set('userDetails', $userDetails);
 		
 		// to get admin details
@@ -82,7 +96,14 @@ class TransactionsController extends AppController {
 		if($this->request->getSession()->read("sess_selected_convention_registration_id")>0)
 		{
 			$sess_selected_convention_registration_id = $this->request->getSession()->read("sess_selected_convention_registration_id");
-			$CRDetails = $this->Conventionregistrations->find()->where(['Conventionregistrations.id' => $sess_selected_convention_registration_id])->first();
+			$CRDetails = $this->Conventionregistrations->find()->where([
+                'Conventionregistrations.id' => $sess_selected_convention_registration_id,
+                'Conventionregistrations.user_id' => (int)$user_id,
+            ])->first();
+            if (!$CRDetails) {
+                $this->Flash->error('Please choose your convention registration first.');
+                return $this->redirect(['controller' => 'users', 'action' => 'dashboard']);
+            }
 			
 			// to get price of supervisor registration
 			$ConvSeasonD = $this->Conventionseasons->find()->where(['Conventionseasons.id' => $CRDetails->conventionseason_id])->first();
@@ -101,7 +122,27 @@ class TransactionsController extends AppController {
 			$this->Flash->error('Please choose convention registration first.');
 			return $this->redirect(['controller' => 'users', 'action' => 'dashboard']);
 		}
-		
+
+        $connection = $this->Conventionregistrations->getConnection();
+        $isPaymentPost = $this->request->is('post');
+        $paymentCommitted = false;
+        if ($isPaymentPost) {
+            foreach (['conventionregistrations', 'conventionregistrationteachers', 'school_supervisor_fee_payments', 'transactions', 'transactionstudents', 'transactionteachers'] as $table) {
+                $storage = $connection->execute('SHOW TABLE STATUS WHERE Name = ?', [$table])->fetch('assoc');
+                if (!$storage || strcasecmp((string)$storage['Engine'], 'InnoDB') !== 0) {
+                    throw new \RuntimeException('Payment submission requires InnoDB storage for ' . $table);
+                }
+            }
+            $connection->begin();
+        }
+        try {
+        if ($isPaymentPost) {
+            $connection->execute(
+                'SELECT id FROM conventionregistrations WHERE id = ? AND user_id = ? FOR UPDATE',
+                [(int)$sess_selected_convention_registration_id, (int)$user_id]
+            )->fetch('assoc') ?: throw new \RuntimeException('Convention registration no longer exists.');
+        }
+
 		// now check total students registered in this convention registration
 		$totalStudentsReg = $this->Conventionregistrationstudents->find()->where(['Conventionregistrationstudents.conventionregistration_id' => $sess_selected_convention_registration_id])->count();
 		$this->set('totalStudentsReg', $totalStudentsReg);
@@ -195,9 +236,11 @@ class TransactionsController extends AppController {
 		// now calculate for how many teachers already paid for
 		$alreadyPaidTeachers = $this->Transactionteachers->find()->where(['Transactionteachers.conventionregistration_id' => $sess_selected_convention_registration_id, 'OR' => ['Transactionteachers.status !=' => 4, 'Transactionteachers.status IS' => null]])->count();
 		$this->set('alreadyPaidTeachers', $alreadyPaidTeachers);
-		
-		// now calculate
-		$pendingPaymentTeachers = $totalTeachersReg-$alreadyPaidTeachers;
+        $schoolPayments = new SchoolSupervisorFeePayments($connection);
+        $this->set('teachersPaidToSchool', count($schoolPayments->paidIds((int)$sess_selected_convention_registration_id, (int)$user_id)));
+        $billableTeacherIds = $schoolPayments->billableIds((int)$sess_selected_convention_registration_id, (int)$user_id);
+        $this->set('billableTeacherIds', $billableTeacherIds);
+		$pendingPaymentTeachers = count($billableTeacherIds);
 		$this->set('pendingPaymentTeachers', $pendingPaymentTeachers);
 		
 		// price per teacher
@@ -220,8 +263,19 @@ class TransactionsController extends AppController {
 		if ($this->request->is('post'))
 		{
 			//$this->prx($this->request->getData());
-			
-			$payType = $this->request->getData()['hidd_pay_type'];
+
+            if ($this->request->getData('billable_teacher_ids') !== implode(',', $billableTeacherIds)) {
+                $this->Flash->error('Supervisor payment status changed. Please review the updated payment summary.');
+                return $this->redirect(['controller' => 'transactions', 'action' => 'paymentsummary']);
+            }
+            if ($pendingPaymentStudents <= 0 && $pendingPaymentTeachers <= 0) {
+                $this->Flash->error('No students or teachers are pending for payment.');
+                return $this->redirect(['controller' => 'transactions', 'action' => 'paymentsummary']);
+            }
+			$payType = $this->request->getData('hidd_pay_type');
+            if (!in_array($payType, ['online', 'invoice'], true)) {
+                throw new \Cake\Http\Exception\BadRequestException('Invalid payment type.');
+            }
 			$transactionStatus = 0;
 			
 			if($payType == "online")
@@ -263,7 +317,7 @@ class TransactionsController extends AppController {
 			$dataT->status 										= $transactionStatus;
 			$dataT->created 									= date('Y-m-d H:i:s');
 			
-			$resultT 											= $this->Transactions->save($dataT);
+			$resultT 											= $this->Transactions->saveOrFail($dataT);
 			
 			$transaction_id 									= $resultT->id;
 			$transaction_slug 									= $resultT->slug;
@@ -319,7 +373,7 @@ class TransactionsController extends AppController {
 					$dataTS->status 								= $transactionStatus;
 					$dataTS->created 								= date('Y-m-d H:i:s');
 
-					$resultTS = $this->Transactionstudents->save($dataTS);
+					$resultTS = $this->Transactionstudents->saveOrFail($dataTS);
 					
 					$cntrPendingStudents++;
 				}
@@ -334,6 +388,9 @@ class TransactionsController extends AppController {
 			$cntrPendingTeachers = 0;
 			foreach($allTeachersReg as $alltea)
 			{
+                if (!in_array((int)$alltea->id, $billableTeacherIds, true)) {
+                    continue;
+                }
 				// to check if amount paid for this teacher or not
 				$checkTeacherF = $this->Transactionteachers->find()->where(['Transactionteachers.conventionregistration_id' => $sess_selected_convention_registration_id,'Transactionteachers.teacher_id' => $alltea->teacher_id, 'OR' => ['Transactionteachers.status !=' => 4, 'Transactionteachers.status IS' => null]])->first();
 				if(!$checkTeacherF)
@@ -354,7 +411,7 @@ class TransactionsController extends AppController {
 					$dataTT->status 								= $transactionStatus;
 					$dataTT->created 								= date('Y-m-d H:i:s');
 
-					$resultTT = $this->Transactionteachers->save($dataTT);
+					$resultTT = $this->Transactionteachers->saveOrFail($dataTT);
 					
 					$cntrPendingTeachers++;
 				}
@@ -365,27 +422,36 @@ class TransactionsController extends AppController {
 			// to get all students who already
 			if($cntrPendingStudents>0 || $cntrPendingTeachers>0)
 			{
+                if ($cntrPendingStudents !== $pendingPaymentStudents || $cntrPendingTeachers !== $pendingPaymentTeachers) {
+                    throw new \RuntimeException('Payment lines did not match the payment summary.');
+                }
+                $connection->commit();
+                $paymentCommitted = true;
 				// to check payment type
 				if($payType == "online")
 				{
-					$this->redirect(['controller' => 'transactions', 'action' => 'paymentprocess',$transaction_slug]);
+					return $this->redirect(['controller' => 'transactions', 'action' => 'paymentprocess',$transaction_slug]);
 				}
 				else
 				if($payType == "invoice")
 				{
-					$this->redirect(['controller' => 'transactions', 'action' => 'invoiceprocess',$transaction_slug]);
+					return $this->redirect(['controller' => 'transactions', 'action' => 'invoiceprocess',$transaction_slug]);
 				}
 				
-				$this->redirect(['controller' => 'users', 'action' => 'dashboard']);
+				return $this->redirect(['controller' => 'users', 'action' => 'dashboard']);
 			}
 			else
 			{
 				$this->Flash->error('Invalid payment amount.');
-				$this->redirect(['controller' => 'conventionregistrations', 'action' => 'students']);
+				return $this->redirect(['controller' => 'conventionregistrations', 'action' => 'students']);
 			}
 			
 		}
-		
+        } finally {
+            if ($isPaymentPost && !$paymentCommitted) {
+                $connection->rollback();
+            }
+        }
     } // end function
 	
 	public function paymentprocess($transaction_slug = null) {		

@@ -1,3 +1,43 @@
+<?php
+$pdfMode = $pdfMode ?? false;
+$readOnly = $readOnly ?? false;
+$values = $formValues ?? [];
+$formRows = $adultForms ?? [];
+$field = static function (int $id, string $key, string $default, string $label, bool $required = false, string $class = 'pf-input') use ($values, $pdfMode, $readOnly): string {
+	$row = isset($values[$id]) && is_array($values[$id]) ? $values[$id] : [];
+	$value = $row[$key] ?? $default;
+	$value = is_string($value) ? $value : '';
+	if ($pdfMode || $readOnly) {
+		return h($value);
+	}
+	return '<input type="text" name="adults[' . $id . '][' . h($key) . ']" class="' . h($class)
+		. '" value="' . h($value) . '" aria-label="' . h($label) . '" maxlength="255"'
+		. ($required ? ' required' : '') . '>';
+};
+$checkbox = static function (int $id, string $key, string $label, bool $default = false) use ($values, $pdfMode, $readOnly): string {
+	$row = isset($values[$id]) && is_array($values[$id]) ? $values[$id] : [];
+	$checked = isset($values[$id]) ? ($row[$key] ?? '') === '1' : $default;
+	if ($pdfMode || $readOnly) {
+		return $checked ? '&#9745;' : '&#9744;';
+	}
+	return '<input type="checkbox" name="adults[' . $id . '][' . h($key) . ']" value="1" aria-label="'
+		. h($label) . '"' . ($checked ? ' checked' : '') . '>';
+};
+$fixedCheck = static function (bool $checked) use ($pdfMode): string {
+	if ($pdfMode) {
+		return $checked ? '&#9745;' : '&#9744;';
+	}
+	return '<input type="checkbox" disabled' . ($checked ? ' checked' : '') . '>';
+};
+$tableAttributes = $pdfMode ? ' width="100%" border="1" cellpadding="4"' : '';
+?>
+<?php if ($pdfMode): ?>
+<style>
+h1 { font-size: 15pt; text-align: center; }
+p { font-size: 9pt; }
+th { font-weight: bold; background-color: #f5f5f5; }
+</style>
+<?php else: ?>
 <style>
 .pf-print-page {
 	background: #fff;
@@ -77,6 +117,11 @@
 	vertical-align: middle;
 }
 
+.pf-inline-input {
+	display: inline-block;
+	width: 90px;
+}
+
 .pf-supervisor-line {
 	font-size: 13px;
 	font-weight: 700;
@@ -101,111 +146,86 @@
 </style>
 
 <div class="pf-print-page">
-	<div class="pf-toolbar">
-		<button type="button" class="btn btn-primary" onclick="window.print()"><i class="fa fa-print"></i> Print preview</button>
-	</div>
-	<p><strong>Preview only:</strong> Adult approvals are not available. This page does not submit or sign a form.</p>
-	<?php
-	$schoolName = '';
-	if (!empty($userDetails->school_name)) {
-		$schoolName = $userDetails->school_name;
-	} elseif (!empty($userDetails->first_name)) {
-		$schoolName = $userDetails->first_name;
-	} elseif (!empty($conventionRegD->Users['school_name'])) {
-		$schoolName = $conventionRegD->Users['school_name'];
-	} elseif (!empty($conventionRegD->Users['first_name'])) {
-		$schoolName = $conventionRegD->Users['first_name'];
-	} elseif (!empty($userDetails->first_name) || !empty($userDetails->last_name)) {
-		$schoolName = trim(($userDetails->first_name ?? '') . ' ' . ($userDetails->last_name ?? ''));
-	}
-
-	$customerCode = !empty($userDetails->customer_code) ? $userDetails->customer_code : '';
-	$formRows = $adultForms ?? [];
-	?>
+	<?php echo $this->Flash->render(); ?>
+	<?php if ($readOnly): ?>
+	<p role="status">Read-only admin view. You can submit these forms, but only school/HSSP accounts can edit their details.</p>
+	<?php endif; ?>
+	<?php if ($formRows): ?>
+	<?php echo $this->Form->create(null, ['id' => 'adult-registration-forms', 'url' => ['action' => 'permissionsformadult']]); ?>
+	<?php echo $this->Form->hidden('registration_id', ['value' => $conventionRegD->id]); ?>
+	<?php echo $this->Form->hidden('roster_revision', ['value' => $rosterRevision]); ?>
+	<?php endif; ?>
+<?php endif; ?>
 
 	<?php if (!$formRows): ?>
 		<p>No supervisors are registered for this convention.</p>
 	<?php endif; ?>
 	<?php foreach ($formRows as $formIndex => $formRow): ?>
 		<?php
-		$supervisor = !empty($formRow['supervisor']) ? $formRow['supervisor'] : null;
-		$assignedStudents = !empty($formRow['assignedStudents']) ? $formRow['assignedStudents'] : [];
-
-		$supervisorName = '';
-		$supervisorGender = '';
-		$supervisorPhone = '';
-		if (!empty($supervisor)) {
-			$supervisorName = trim(($supervisor->first_name ?? '') . ' ' . ($supervisor->middle_name ?? '') . ' ' . ($supervisor->last_name ?? ''));
-			$supervisorGender = strtoupper((string)($supervisor->gender ?? ''));
-			$supervisorPhone = !empty($supervisor->phone) ? $supervisor->phone : (!empty($supervisor->phone2) ? $supervisor->phone2 : '');
-		}
-
-		$isMale = in_array($supervisorGender, ['M', 'MALE'], true);
-		$isFemale = in_array($supervisorGender, ['F', 'FEMALE'], true);
+		$id = $formRow['id'];
+		$assignedStudents = $formRow['students'];
+		$isMale = in_array($formRow['gender'], ['M', 'MALE'], true);
+		$isFemale = in_array($formRow['gender'], ['F', 'FEMALE'], true);
 		$studentRowCount = max(6, count($assignedStudents));
 		?>
 
 		<?php if ($formIndex > 0): ?>
-			<div class="pf-form-break"></div>
+			<?php if ($pdfMode): ?><br pagebreak="true"><?php else: ?><div class="pf-form-break"></div><?php endif; ?>
 		<?php endif; ?>
 
-		<div>
-			<fieldset disabled>
+		<?php if (!$pdfMode): ?><div><?php endif; ?>
 			<h1 class="pf-title">Adult Registration Form</h1>
 			<p class="pf-sub">(Please tick the appropriate boxes)</p>
 			<p class="pf-supervisor-line">Supervisor <?php echo (int)($formIndex + 1); ?> of <?php echo (int)count($formRows); ?></p>
 
-			<table class="pf-table">
+			<table class="pf-table"<?php echo $tableAttributes; ?>>
 				<tr>
-					<th style="width:140px;">Name:</th>
-					<td><input type="text" class="pf-input" readonly value="<?php echo h($supervisorName); ?>"></td>
-					<th style="width:120px;"><label><input type="checkbox"> Over 21</label></th>
-					<th style="width:120px;"><label><input type="checkbox" <?php echo $isMale ? 'checked' : ''; ?>> Male</label> <label><input type="checkbox" <?php echo $isFemale ? 'checked' : ''; ?>> Female</label></th>
+					<th width="<?php echo $pdfMode ? '18%' : '140'; ?>">Name:</th>
+					<td<?php echo $pdfMode ? ' width="42%"' : ''; ?>><?php echo h($formRow['name']); ?></td>
+					<th width="<?php echo $pdfMode ? '18%' : '120'; ?>"><label><?php echo $checkbox($id, 'over_21', 'Over 21'); ?> Over 21</label></th>
+					<th width="<?php echo $pdfMode ? '22%' : '120'; ?>"><label><?php echo $fixedCheck($isMale); ?> Male</label> <label><?php echo $fixedCheck($isFemale); ?> Female</label></th>
 				</tr>
 				<tr>
 					<th>School/HSSP:</th>
-					<td><input type="text" class="pf-input" value="<?php echo h($schoolName); ?>"></td>
+					<td><?php echo h($schoolName); ?></td>
 					<th>Cust. Code:</th>
-					<td><input type="text" class="pf-input" value="<?php echo h($customerCode); ?>"></td>
+					<td><?php echo h($customerCode); ?></td>
 				</tr>
 				<tr>
 					<th>Mobile Phone:</th>
-					<td colspan="3"><input type="text" class="pf-input" value="<?php echo h($supervisorPhone); ?>"></td>
+					<td colspan="3"><?php echo $field($id, 'phone', $formRow['phone'], 'Mobile Phone'); ?></td>
 				</tr>
 			</table>
 
 			<p><strong>Your experience with the A.C.E. program:</strong></p>
-			<table class="pf-table">
+			<table class="pf-table"<?php echo $tableAttributes; ?>>
 				<tr>
-					<th style="width:180px;">Length of Time:</th>
-					<td>Years: <input type="text" class="pf-input" style="width:140px;display:inline-block;">  Months: <input type="text" class="pf-input" style="width:140px;display:inline-block;"></td>
+					<th width="<?php echo $pdfMode ? '24%' : '180'; ?>">Length of Time:</th>
+					<td<?php echo $pdfMode ? ' width="76%"' : ''; ?>>Years: <?php echo $field($id, 'years', '', 'Years of experience', false, 'pf-input pf-inline-input'); ?> Months: <?php echo $field($id, 'months', '', 'Months of experience', false, 'pf-input pf-inline-input'); ?></td>
 				</tr>
 				<tr>
 					<th>Position Held:</th>
 					<td>
-						<label><input type="checkbox"> Pastor</label>
-						<label><input type="checkbox"> Principal</label>
-						<label><input type="checkbox"> Parent</label>
-						<label><input type="checkbox"> Monitor</label>
-						<label><input type="checkbox"> Coach</label>
-						<label><input type="checkbox" checked> Supervisor</label>
-						Other: <input type="text" class="pf-input" style="width:240px;display:inline-block;">
+						<?php foreach (['pastor', 'principal', 'parent', 'monitor', 'coach', 'supervisor'] as $position): ?>
+						<label><?php echo $checkbox($id, $position, ucfirst($position), $position === 'supervisor'); ?> <?php echo h(ucfirst($position)); ?></label>
+						<?php endforeach; ?>
+						Other: <?php echo $field($id, 'other_position', '', 'Other position'); ?>
 					</td>
 				</tr>
 			</table>
 
-			<p class="pf-checkline"><label><input type="checkbox" <?php echo !empty($assignedStudents) ? 'checked' : ''; ?>> I am sponsoring students.</label></p>
-			<p class="pf-checkline"><label><input type="checkbox"> I am the First Aid Officer for the school/HSSP.</label></p>
-			<p class="pf-checkline"><label><input type="checkbox"> I am volunteering to judge and sponsor my students while judging (if applicable).</label></p>
-			<p class="pf-checkline"><label><input type="checkbox"> I have submitted an Application for Scripture Award.</label></p>
+			<p class="pf-checkline"><label><?php echo $fixedCheck(!empty($assignedStudents)); ?> I am sponsoring students.</label></p>
+			<p class="pf-checkline"><label><?php echo $checkbox($id, 'first_aid', 'First Aid Officer'); ?> I am the First Aid Officer for the school/HSSP.</label></p>
+			<p class="pf-checkline"><label><?php echo $checkbox($id, 'volunteer', 'Volunteering to judge'); ?> I am volunteering to judge and sponsor my students while judging (if applicable).</label></p>
+			<p class="pf-checkline"><label><?php echo $checkbox($id, 'scripture', 'Scripture Award application'); ?> I have submitted an Application for Scripture Award.</label></p>
 
 			<div class="pf-rule"></div>
 			<p><strong>Please list the full names of the student(s) from your school/family for whom you are responsible:</strong></p>
-			<table class="pf-table">
+			<table class="pf-table"<?php echo $tableAttributes; ?>>
 				<tr>
-					<th style="width:80px;">M/F</th>
-					<th>Full Name</th>
-					<th style="width:90px;">Age</th>
+					<th width="<?php echo $pdfMode ? '15%' : '80'; ?>">M/F</th>
+					<th<?php echo $pdfMode ? ' width="70%"' : ''; ?>>Full Name</th>
+					<th width="<?php echo $pdfMode ? '15%' : '90'; ?>">Age</th>
 				</tr>
 				<?php for ($rowIndex = 0; $rowIndex < $studentRowCount; $rowIndex++): ?>
 					<?php
@@ -215,36 +235,44 @@
 					$studentAge = '';
 
 					if (!empty($student)) {
-						$studentName = trim(($student->first_name ?? '') . ' ' . ($student->middle_name ?? '') . ' ' . ($student->last_name ?? ''));
-						$studentGenderRaw = strtoupper((string)($student->gender ?? ''));
+						$studentName = $student['name'];
+						$studentGenderRaw = $student['gender'];
 						if (in_array($studentGenderRaw, ['F', 'FEMALE'], true)) {
 							$studentGenderShort = 'F';
 						} elseif (in_array($studentGenderRaw, ['M', 'MALE'], true)) {
 							$studentGenderShort = 'M';
 						}
 
-						if (!empty($student->birth_year) && is_numeric($student->birth_year)) {
-							$studentAge = (string)((int)$conventionRegD->season_year - (int)$student->birth_year);
-						}
+						$studentAge = $student['age'];
 					}
 					?>
 					<tr>
-						<td><input type="text" class="pf-input" value="<?php echo h($studentGenderShort); ?>"></td>
-						<td><input type="text" class="pf-input" value="<?php echo h($studentName); ?>"></td>
-						<td><input type="text" class="pf-input" value="<?php echo h($studentAge); ?>"></td>
+						<td><?php echo h($studentGenderShort); ?></td>
+						<td><?php echo h($studentName); ?>&nbsp;</td>
+						<td><?php echo h($studentAge); ?></td>
 					</tr>
 				<?php endfor; ?>
 			</table>
 
-			<table class="pf-table">
+			<table class="pf-table"<?php echo $tableAttributes; ?>>
 				<tr>
-					<th style="width:160px;">Signature:</th>
-					<td><input type="text" class="pf-input" value=""></td>
-					<th style="width:80px;">Date:</th>
-					<td style="width:180px;"><input type="text" class="pf-input" value=""></td>
+					<th width="<?php echo $pdfMode ? '18%' : '160'; ?>">Typed signature:</th>
+					<td<?php echo $pdfMode ? ' width="42%"' : ''; ?>><?php echo $field($id, 'signature', $formRow['name'], 'Typed signature', true); ?></td>
+					<th width="<?php echo $pdfMode ? '14%' : '80'; ?>">Date:</th>
+					<td width="<?php echo $pdfMode ? '26%' : '180'; ?>"><?php echo $field($id, 'date', date('d/m/Y'), 'Date', true); ?></td>
 				</tr>
 			</table>
-			</fieldset>
-		</div>
+		<?php if (!$pdfMode): ?></div><?php endif; ?>
 	<?php endforeach; ?>
+	<?php if (!$pdfMode && $formRows): ?>
+	<p><label><input type="checkbox" name="authorised_submit" value="1" required <?php echo $this->getRequest()->getData('authorised_submit') === '1' ? 'checked' : ''; ?>> I confirm that I am authorised to submit these completed forms for the listed adults.</label></p>
+	<div class="pf-toolbar">
+		<button type="submit" form="adult-registration-forms" class="btn btn-primary"><i class="fa fa-paper-plane"></i> Submit Adult Registration Forms</button>
+	</div>
+	<?php echo $this->Form->end(); ?>
+	<?php elseif ($pdfMode): ?>
+	<p>Submitted by the school/HSSP, confirming authorisation to submit these completed forms for the listed adults.</p>
+	<?php endif; ?>
+<?php if (!$pdfMode): ?>
 </div>
+<?php endif; ?>

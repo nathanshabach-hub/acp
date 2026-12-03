@@ -79,12 +79,101 @@ class PermissionFormSubmissions
         return $submission;
     }
 
+    public function submitSchoolsForm(
+        array $values,
+        int $userId,
+        int $registrationId,
+        int $conventionSeasonId,
+        string $schoolName
+    ): array {
+        $pdf = (new SchoolPermissionForm())->pdf($values);
+        return $this->submitGeneratedPdf($pdf, 'schools', 'schools-permission-form.pdf', $userId, $registrationId, $conventionSeasonId, $schoolName);
+    }
+
+    public function submitHsspForm(
+        array $values,
+        array $roster,
+        int $userId,
+        int $registrationId,
+        int $conventionSeasonId,
+        string $schoolName,
+        string $conventionName,
+        int $year
+    ): array {
+        $pdf = (new HsspPermissionForm())->pdf($values, $roster, $schoolName, $conventionName, $year);
+        return $this->submitGeneratedPdf($pdf, 'hssp_students', 'hssp-students-permission-form.pdf', $userId, $registrationId, $conventionSeasonId, $schoolName);
+    }
+
+    public function submitAdultForms(
+        array $values,
+        array $roster,
+        int $userId,
+        int $registrationId,
+        int $conventionSeasonId,
+        string $schoolName,
+        string $customerCode
+    ): array {
+        $pdf = (new AdultPermissionForm())->pdf($values, $roster, $schoolName, $customerCode);
+        return $this->submitGeneratedPdf($pdf, 'adult_registration', 'adult-registration-forms.pdf', $userId, $registrationId, $conventionSeasonId, $schoolName);
+    }
+
+    private function submitGeneratedPdf(
+        string $pdf,
+        string $formType,
+        string $filename,
+        int $userId,
+        int $registrationId,
+        int $conventionSeasonId,
+        string $schoolName
+    ): array {
+        if ($userId <= 0 || $registrationId <= 0 || $conventionSeasonId <= 0 || trim($schoolName) === '') {
+            throw new InvalidArgumentException('A school and convention season are required to submit this form.');
+        }
+        $stream = tmpfile();
+        if ($stream === false) {
+            throw new RuntimeException('Unable to prepare the permission form PDF.');
+        }
+        try {
+            if (fwrite($stream, $pdf) !== strlen($pdf) || !rewind($stream)) {
+                throw new RuntimeException('Unable to write the permission form PDF.');
+            }
+            $file = new \Laminas\Diactoros\UploadedFile(
+                $stream,
+                strlen($pdf),
+                UPLOAD_ERR_OK,
+                $filename,
+                'application/pdf'
+            );
+            return $this->submit($file, $formType, $userId, $registrationId, $conventionSeasonId, $schoolName);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
     public function all(): array
     {
         if (!is_file($this->metadataFile)) {
             return [];
         }
-        $decoded = json_decode((string)file_get_contents($this->metadataFile), true);
+        $handle = fopen($this->metadataFile, 'r');
+        if ($handle === false) {
+            throw new RuntimeException('Unable to open permission form submission storage.');
+        }
+        try {
+            if (!flock($handle, LOCK_SH)) {
+                throw new RuntimeException('Unable to lock permission form submission storage.');
+            }
+            $contents = stream_get_contents($handle);
+            if ($contents === false) {
+                throw new RuntimeException('Unable to read permission form submission storage.');
+            }
+            $decoded = json_decode($contents, true);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
         if (!is_array($decoded)) {
             throw new RuntimeException('Permission form submission metadata is invalid.');
         }
@@ -110,6 +199,29 @@ class PermissionFormSubmissions
         }));
     }
 
+    public function groupedForSeason(int $conventionSeasonId): array
+    {
+        $schools = [];
+        foreach ($this->forSeason($conventionSeasonId) as $submission) {
+            $userId = (int)$submission['user_id'];
+            if (!isset($schools[$userId])) {
+                $schools[$userId] = [
+                    'school_name' => $submission['school_name'],
+                    'submitted_at' => $submission['submitted_at'],
+                    'submissions' => [],
+                ];
+            }
+            if ($submission['submitted_at'] > $schools[$userId]['submitted_at']) {
+                $schools[$userId]['submitted_at'] = $submission['submitted_at'];
+                $schools[$userId]['school_name'] = $submission['school_name'];
+            }
+            $schools[$userId]['submissions'][] = $submission;
+        }
+        usort($schools, static fn(array $a, array $b): int => strcmp($b['submitted_at'], $a['submitted_at']));
+
+        return $schools;
+    }
+
     public function find(string $id): ?array
     {
         foreach ($this->all() as $submission) {
@@ -130,6 +242,64 @@ class PermissionFormSubmissions
         }
 
         return $path;
+    }
+
+    public function delete(string $id, int $conventionSeasonId): void
+    {
+        if ($conventionSeasonId <= 0 || !is_file($this->metadataFile)) {
+            throw new InvalidArgumentException('Permission form not found in the selected convention season.');
+        }
+        $handle = fopen($this->metadataFile, 'r+');
+        if ($handle === false) {
+            throw new RuntimeException('Unable to open permission form submission storage.');
+        }
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                throw new RuntimeException('Unable to lock permission form submission storage.');
+            }
+            $contents = stream_get_contents($handle);
+            if ($contents === false) {
+                throw new RuntimeException('Unable to read permission form submission storage.');
+            }
+            $submissions = json_decode($contents, true);
+            if (!is_array($submissions)) {
+                throw new RuntimeException('Permission form submission metadata is invalid.');
+            }
+            $selected = null;
+            foreach ($submissions as $index => $submission) {
+                if (hash_equals((string)($submission['id'] ?? ''), $id)
+                    && (int)($submission['conventionseason_id'] ?? 0) === $conventionSeasonId) {
+                    $selected = $index;
+                    break;
+                }
+            }
+            if ($selected === null) {
+                throw new InvalidArgumentException('Permission form not found in the selected convention season.');
+            }
+            $path = $this->filePath($submissions[$selected]);
+            unset($submissions[$selected]);
+            $encoded = json_encode(array_values($submissions), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            if ($encoded === false) {
+                throw new RuntimeException('Unable to encode permission form submissions.');
+            }
+            try {
+                $this->writeMetadataContents($handle, $encoded);
+                if (!unlink($path)) {
+                    throw new RuntimeException('Unable to delete the submitted permission form PDF.');
+                }
+            } catch (RuntimeException $exception) {
+                try {
+                    $this->writeMetadataContents($handle, $contents);
+                } catch (RuntimeException $restoreException) {
+                    throw new RuntimeException('Permission form deletion failed and its metadata could not be restored: '
+                        . $restoreException->getMessage(), 0, $exception);
+                }
+                throw $exception;
+            }
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     private function ensureDirectories(): void
@@ -169,14 +339,18 @@ class PermissionFormSubmissions
             throw new RuntimeException('Unable to encode permission form submissions.');
         }
 
-        ftruncate($handle, 0);
-        rewind($handle);
-        $written = fwrite($handle, $encoded);
-        fflush($handle);
-        flock($handle, LOCK_UN);
-        fclose($handle);
+        try {
+            $this->writeMetadataContents($handle, $encoded);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
 
-        if ($written === false || $written !== strlen($encoded)) {
+    private function writeMetadataContents($handle, string $contents): void
+    {
+        if (!rewind($handle) || fwrite($handle, $contents) !== strlen($contents)
+            || !ftruncate($handle, strlen($contents)) || !fflush($handle)) {
             throw new RuntimeException('Unable to save permission form submission metadata.');
         }
     }

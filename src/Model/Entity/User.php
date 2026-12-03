@@ -11,7 +11,8 @@ class User extends Entity
     // Make all fields mass assignable except for primary key field "id".
     protected array $_accessible = [
         '*' => true,
-        'id' => false
+        'id' => false,
+        'school_kind' => false
     ];
 
     // ...

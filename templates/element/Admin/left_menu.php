@@ -66,10 +66,11 @@
             <?php if (!$isSquadAdmin) { ?>
             <li class="treeview <?php if(isset($manageSchools)){ echo 'active';} ?>">
                 <a href="javascript:void(0)">
-                    <i class="fa fa-bank"></i> <span>Manage Schools</span> <i class="fa fa-angle-left pull-right"></i>
+                    <i class="fa fa-bank"></i> <span>Manage Schools/HSSP</span> <i class="fa fa-angle-left pull-right"></i>
                 </a>
                 <ul class="treeview-menu">
                     <li class="<?php if(isset($schoolList)){ echo 'active';} ?>"><?php echo $this->Html->link('<i class="fa fa-circle-o"></i> List Schools', ['controller'=>'users', 'action' => 'index'], ['escape'=>false]); ?></li>
+                    <li class="<?php if(isset($hsspList)){ echo 'active';} ?>"><?php echo $this->Html->link('<i class="fa fa-circle-o"></i> List HSSP', ['controller'=>'users', 'action' => 'hssp'], ['escape'=>false]); ?></li>
                     <li class="<?php if(isset($schoolAdd)){ echo 'active';} ?>"><?php echo $this->Html->link('<i class="fa fa-circle-o"></i> Add School', ['controller'=>'users', 'action' => 'add'], ['escape'=>false]); ?></li>
                     <li class="<?php if(isset($schoolImport)){ echo 'active';} ?>"><?php echo $this->Html->link('<i class="fa fa-circle-o"></i> Import School', ['controller'=>'users', 'action' => 'csvimport'], ['escape'=>false]); ?></li>
                 </ul>

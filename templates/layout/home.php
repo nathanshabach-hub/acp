@@ -33,7 +33,7 @@ $isUserPortal = $this->request->getSession()->read('user_id') > 0
 	<?php echo $this->Html->css('front/responsive.css?v=20260826e'); ?>
 	<?php echo $this->Html->css('front/forms.css?v=20260918c'); ?>
 	<?php echo $this->Html->css('front/font-awesome.min.css'); ?>
-	<?php if ($isUserPortal) { echo $this->Html->css('front/portal.css?v=20261113g'); } ?>
+	<?php if ($isUserPortal) { echo $this->Html->css('front/portal.css?v=20261113j'); } ?>
 	<?php echo $this->Html->script('front/jquery.min.js'); ?>
 	<?php echo $this->Html->script('front/validate.js'); ?>
 </head>
@@ -242,7 +242,7 @@ $isUserPortal = $this->request->getSession()->read('user_id') > 0
 <script src="<?php echo HTTP_PATH; ?>/js/acp-pwa.js"></script>
 <?php echo $this->Html->script('front/particle-repulsion.js?v=20261112a'); ?>
 <?php echo $this->Html->script('front/elastic-typography.js?v=20261029f'); ?>
-<?php if ($isUserPortal) { echo $this->Html->script('front/portal.js?v=20261112c'); } ?>
+<?php if ($isUserPortal) { echo $this->Html->script('front/portal.js?v=20261202a'); } ?>
 </body>
 
 </html>

@@ -81,9 +81,9 @@ final class PasswordReset
             || in_array(strtolower($address), array_map('strtolower', $config['allowedRecipients'] ?? []), true);
     }
 
-    public function allowRequest(string $ip): bool
+    public function allowRequest(string $ip, string $scope = 'reset-ip', int $limit = 5): bool
     {
-        $subject = hash_hmac('sha256', 'reset-ip:' . $ip, Security::getSalt());
+        $subject = hash_hmac('sha256', $scope . ':' . $ip, Security::getSalt());
         $this->connection->execute(
             'INSERT INTO password_reset_rate_limits (subject, window_start, attempts) VALUES (?, NOW(), 1)
              ON DUPLICATE KEY UPDATE attempts = IF(window_start < DATE_SUB(NOW(), INTERVAL 15 MINUTE), 1, attempts + 1),
@@ -92,7 +92,7 @@ final class PasswordReset
         );
         return (int)$this->connection->execute(
             'SELECT attempts FROM password_reset_rate_limits WHERE subject = ?', [$subject]
-        )->fetchColumn(0) <= 5;
+        )->fetchColumn(0) <= $limit;
     }
 
     public function issue(int $userId, string $address): ?string

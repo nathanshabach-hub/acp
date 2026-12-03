@@ -202,7 +202,7 @@ class AppController extends Controller{
                     return;
                 }
                 if ($controller === 'users' && in_array($action, [
-                    'changepassword', 'studentsetup', 'forgotpassword', 'resetpassword',
+                    'changepassword', 'studentsetup', 'supervisorsetup', 'forgotpassword', 'resetpassword',
                     'teachersetpassword', 'login', 'registration', 'registerprevdetails', 'logintotest',
                 ], true)) {
                     throw new \Cake\Http\Exception\ForbiddenException('Password and sign-in actions are unavailable while viewing a student portal. Return to your school account first.');

@@ -4,6 +4,210 @@ No hosted server changes, releases, hosted migrations, cron activation, or Git
 commits are authorized by this implementation. Packaging below is a design,
 not a built release. Existing local credentials have not been changed or rotated.
 
+## School and HSSP account classification
+
+Administrators can classify accounts as School or HSSP when adding or editing
+them. Existing accounts remain Unclassified until an administrator chooses a
+type. List Schools includes unclassified
+accounts, while List HSSP shows classified HSSPs. The all-schools CSV includes
+both types and unclassified accounts, with an Account Type column. Classification
+does not change account login type or billing.
+
+On the school portal Permission Forms page, School accounts see the Schools Form
+and Adult Registration Form cards; HSSP accounts see the HSSP Students Form and
+Adult Registration Form cards. Unclassified accounts retain all three cards.
+The signed-form upload section is no longer displayed. Submitted PDF copies for
+the current school and selected registration are available below the form cards.
+Each copy can be previewed in-page or downloaded; existing stored PDFs are reused,
+not regenerated or moved.
+
+The Schools and Adult Registration forms open in an in-page dialog, not a new
+browser window. Submissions retain their CSRF tokens and existing validation.
+Validation errors stay in the dialog with entered values preserved. After a
+successful submission, the parent Permission Forms page reloads, displaying the
+confirmation and the saved PDF copy; the same PDF remains in the admin inbox.
+Admin/Login As submissions also return to this school page. Closing an unsent
+form makes no changes. The dialog cannot be closed while its submission is in
+progress, preventing an ambiguous save state.
+
+Deploy `webroot/js/front/permission-form-dialog.js`, the updated school Permission
+Forms template and controller, `templates/element/permission_form_preview.php`,
+the admin Permission Forms template, the existing PDF.js preview script/assets
+and updated service worker together. The saved-copy endpoint checks the active
+school, selected owned registration and convention season, and is never cached
+by the service worker. No migration is required.
+
+The fillable Schools Form now has **Submit Permission Form** instead of
+Print / Save PDF. Tick all seven acknowledgement checkboxes and complete the signatory/contact
+fields; special student notes are optional. Submission records the checked boxes and typed signatory
+acknowledgement as a server-generated PDF in the existing admin Permission Forms
+inbox for the registration's convention season. School users return to their
+Permission Forms page with confirmation, not the admin area. Invalid entries
+remain visible for correction. The endpoint requires an active school login,
+an owned registration, an unchanged selected registration and a valid CSRF token.
+Deploy `src/Service/SchoolPermissionForm.php`, the updated permission form storage
+service, convention registrations controller, scoped CSRF middleware and Schools
+Form template together with the service worker's updated never-cache rule.
+Existing PDF submissions remain downloadable; no database
+migration is needed.
+
+The HSSP Students Form lists all active student registrations for the selected,
+owned convention registration, excluding other accounts' students. The HSSP
+name, student names, convention and year come from server records and cannot be
+overridden in the form. Seven initially unticked acknowledgements, typed
+parent/guardian signature and date are required. The signature defaults to the
+HSSP account's Main Contact Person (administrator) and remains editable; edited
+or cleared signatures are retained on validation errors. Address, phone and
+medical notes are optional. A changed student roster requires reopening the form.
+Submission saves one HSSP Students Form PDF in the same admin inbox and school
+Submitted copies list, then returns the parent page to Permission Forms. An
+empty student roster cannot be submitted. No student profile or registration
+data is changed by submitting.
+
+Deploy `src/Service/HsspPermissionForm.php`, the updated permission form storage
+service and convention registrations controller, `permissionsformhssp.php` and
+`permissionsforms.php` templates, scoped CSRF middleware,
+`webroot/js/front/permission-form-dialog.js` and `webroot/sw.js` together.
+The versioned dialog script URL bypasses older service-worker-cached scripts;
+refresh Permission Forms before reopening the HSSP form after deployment.
+PHP Fileinfo must be enabled in the host's web PHP runtime for PDF validation.
+No database migration is required.
+
+The Adult Registration Form also supports bulk submission. Each typed signature
+defaults to the registered supervisor's full name, with today's date prefilled;
+both remain editable for review. Each supervisor's mobile phone is optional; review the
+typed signature and date, choose the
+applicable checkboxes, and confirm authorisation to submit the completed forms.
+Administrators, including active Login As sessions, cannot edit form details but
+can confirm authorisation and submit the displayed forms to the admin inbox.
+Admin submissions rebuild the values from the authoritative roster and defaults,
+ignoring posted edits. Missing phone numbers do not block submission. Successful
+admin submissions return to the school Permission Forms page. School and HSSP
+account sessions retain editing and submission access.
+One PDF containing all adults is saved under **Adult Registration Form** in the
+admin Permission Forms inbox for the selected convention season. Names, school
+details and assigned students come from the server, not submitted browser fields.
+The POST checks ownership, CSRF, the selected registration and a roster revision;
+changed supervisors or student assignments require reopening the form. All forms
+are validated before any file is saved. Entered experience and first-aid details
+are retained in the PDF only, not written to supervisor profiles. This is a
+school-submitted record, not independent supervisor identity verification or
+approval. Deploy `src/Service/AdultPermissionForm.php`, the updated permission form
+storage service, controller, scoped CSRF middleware, adult form template and
+Permission Forms card template together. No migration is required.
+
+The admin Permission Forms inbox shows one row per school for the selected
+convention season, with School, Submitted and File columns and the latest submission date
+(for example, `3 Dec 2026`). Each submitted PDF has an eye-icon popup preview
+and a download option inside the popup. Repeat submissions remain available;
+schools with identical names are not merged unless they share the same account
+ID. Administrators can permanently delete individual submitted PDFs with the
+confirmed **Delete** button beside each file. Deletion removes the stored PDF
+and its submission record, including the school's saved-copy link. It requires
+a CSRF-protected POST and is restricted to the selected convention season.
+The read-only `squad` administrator cannot delete submissions. Metadata readers,
+submissions and deletions use shared/exclusive file locks; a failed PDF removal
+attempts to restore its metadata and reports an error. Deploy the updated permission form
+storage service, admin controller/template and scoped CSRF middleware together.
+The inbox template displays each PDF as a separate card with its submission
+time and distinct Preview/Delete controls. School rows stack on narrow screens;
+the School, Submitted and File columns remain on desktop. This layout update
+requires only `templates/Admin/Admins/permissionforms.php`.
+Previews use the existing season-authorised download endpoint with
+`?preview=1` and private, no-store responses; PDFs are not sent to an external
+viewer. PDF pages are rendered locally with PDF.js rather than the browser's PDF
+plugin, so previews also work in the VS Code integrated browser. Every page is
+available by scrolling, and preview failures show an explicit error while keeping
+the download link available. Closing the popup releases the loaded document.
+Deploy the updated permission form storage service, admin controller, admin
+Permission Forms template, `templates/element/permission_form_preview.php`,
+`webroot/js/admin/permission-form-preview.js` and the
+complete `webroot/js/pdfjs/` directory together. The latter includes PDF.js,
+its matching worker, font/character-map/WebAssembly assets and license.
+To regenerate these pinned assets locally, use Node.js 22.13+:
+`npm ci --ignore-scripts --no-audit --no-fund && npm run build:pdf-preview`.
+The generated assets are included in the repository; the PHP host does not need
+Node.js or access to an external PDF service. No migration is required.
+Git attributes preserve the PDF.js character maps, fonts and WebAssembly files
+as binary assets; do not apply text line-ending conversion to these files.
+
+On either list, administrators can change multiple Account Type dropdowns and
+select **Save Account Types**. Save before changing pages or searching. Accounts
+changed by someone else since the list was loaded are not overwritten; any
+conflicts are reported after saving. Lists display 50 accounts per page; page
+links retain the current search and sorting. A new search starts on page one.
+
+The all-schools export uses the same columns as **Download CSV Format**; its
+`#` column is the original imported customer reference, not the account ID.
+Older exports have different columns and cannot be imported. Spreadsheet-formula
+protection prefixes dangerous values with an apostrophe in exports.
+Uploaded rows are checked before import; duplicate
+customer codes and email addresses are skipped and reported without changing
+existing accounts. Account Type accepts School or HSSP; blank, Unclassified,
+or an older template without that column leaves new accounts unclassified.
+The importer requires an active administrator and a CSRF-protected upload.
+
+Deploy migration `021_add_school_account_kind.php`, the admin users controller,
+user entity, scoped CSRF middleware, admin add/edit/list templates and both
+case-variant admin list/menu elements together. Back up the database first and
+apply the migration before using the updated pages. In the hosted Demo terminal,
+use the correct protected configuration and installation paths, for example:
+
+```sh
+cd /home/convention/public_html/acp_demo
+ACP_ENV=demo ACP_CONFIG_FILE=/home/convention/acp-private/demo.php php config/migrations/021_add_school_account_kind.php
+```
+
+The migration adds a nullable column without classifying existing accounts.
+
+### Previewing classification transfers to hosted Demo
+
+The normal CSV import only creates new accounts; it does not update existing
+classifications. To preview a transfer, deploy
+`src/Service/SchoolClassificationPreview.php` and
+`bin/preview_school_classifications.php`, then upload the current all-schools
+export to a private location outside the web root. For example:
+
+```sh
+cd /home/convention/public_html/acp_demo
+ACP_ENV=demo ACP_CONFIG_FILE=/home/convention/acp-private/demo.php php bin/preview_school_classifications.php /home/convention/acp-private/schools_20261203.csv
+```
+
+The command only reads the Demo database and CSV. It prints counts and writes a
+private, owner-only CSV report under the Demo storage `tmp` directory, whose path
+is printed by the command. The report contains account names and customer codes;
+handle it as confidential. It identifies proposed changes and records needing
+review, including duplicate codes, missing matches and name mismatches. Matching
+requires an exact BP Code, unique codes in both datasets, and matching account
+names ignoring case and surrounding whitespace. Unclassified CSV entries are
+not proposed as changes. Review the report and back up the database before
+planning any update; this command does not apply changes.
+
+After approving the preview, deploy the updated
+`src/Service/SchoolClassificationPreview.php`, plus
+`src/Service/SchoolClassificationTransfer.php` and
+`bin/apply_school_classifications.php`. Back up the Demo database separately
+through cPanel before applying. Run during a quiet period: the command holds a
+write lock on `users` while comparing, backing up, updating and verifying, because
+the legacy table may be non-transactional. If the database user cannot acquire
+that lock, the command refuses to proceed. For the reviewed 6,686-change preview:
+
+```sh
+cd /home/convention/public_html/acp_demo
+ACP_ENV=demo ACP_CONFIG_FILE=/home/convention/acp-private/demo.php php bin/apply_school_classifications.php /home/convention/acp-private/schools_20261203.csv --apply --expected-changes=6686
+```
+
+The command is restricted to hosted Demo. It recomputes matches and refuses to
+update if the proposed change count differs. Before the first database update,
+it persists a private JSON backup of the affected account IDs, codes, names and
+old/new classifications in Demo storage `tmp`; the path is printed. Only
+`users.school_kind` is changed; account login types, contact details, billing and
+unclassified/ambiguous records remain unchanged. The command verifies the saved
+classifications before reporting success. On failure it reports how many updates
+completed; MyISAM updates cannot be rolled back automatically. Retain the backup
+and inspect the database before retrying. Do not change the expected count merely
+to bypass a mismatch; rerun and review the preview first.
+
 ## Ten-student judge evaluation downloads
 
 The **Judges Evaluations** button on Student Registration opens a selection page
@@ -466,6 +670,14 @@ For pending/invoiced and confirmed transactions, an admin checks
 the saved charges, enters the receiving bank details, then explicitly generates
 an invoice. Download and email are separate actions; generation does not send
 mail or change payment status.
+Bank name, Account name, BSB and Account number have separate, persistent labels
+so entering one value does not hide the remaining prompts. These fields are
+combined into labelled lines in the existing saved bank-details snapshot;
+previously saved invoices and legacy text submissions remain supported. Bank
+details must still contain at least one value and stay within the existing
+700-character and PDF-layout limits. Deploy the invoice element and admin
+transactions controller together; no database migration is needed for this UI
+change.
 
 The official supplied PDF design is preserved as a cleaned 180-DPI background
 in `webroot/img/invoice-template-background.png`; sample values, PDF form fields
@@ -1030,12 +1242,12 @@ the existing single-student archive action; convention registrations are not
 deleted. Selection does not carry across pages. Archived students retain the
 existing individual Restore action.
 
-The supervisor Notification page and school adult-registration forms are
-previews only. No approval, signature, submission, notification delivery,
-archive, or retention automation is implemented. Assignments shown are
-same-school registrations in the current season. First-aid and A.C.E.
-experience inputs are not stored in the current user schema and are not
-represented as saved facts.
+School adult-registration forms can be completed and submitted together as a PDF
+to the admin Permission Forms inbox. These school-submitted records do not
+constitute independent adult approval or identity verification. Assignments shown
+are same-school registrations for the selected convention. First-aid and A.C.E.
+experience entries are retained in the PDF, not stored as verified profile facts.
+This submission does not send notifications or add archive/retention automation.
 
 The legacy supervisor activation and password-setup links are disabled because
 their identifiers are predictable. New supervisor records can still be created,
@@ -1050,6 +1262,30 @@ and password changes require CSRF tokens. Existing school and supervisor
 accounts still require independent address confirmation;
 these restrictions alone do not prove account ownership. Other account roles'
 legacy recovery paths have not been remediated.
+
+Schools can review and issue individual setup codes in bulk for active
+supervisors without passwords from the Supervisors List. Codes expire after
+seven days and are displayed once for private printing or CSV download.
+This does not independently verify supervisors' identities or email addresses.
+
+School administrators can mark supervisor registration fees received by the
+school on the Supervisor Registration page. Marks can be reversed, apply only
+to the current registration. New convention payments and invoices include only
+supervisors marked paid to the school who do not already have an active
+convention transaction. Existing transactions and invoices are not changed.
+The payment summary shows school payments separately from convention billing.
+Payment submission requires the registration, school-payment and transaction
+tables to use InnoDB. Apply
+`config/migrations/020_add_school_supervisor_fee_payments.php` before deploying
+this feature.
+
+### School list export
+
+The admin Schools List offers **Export All Schools CSV**. It includes all school
+accounts, including archived accounts, regardless of search, pagination or
+selected convention. Its columns match the **Download CSV Format** import
+template. The export contains contact details and should be handled as private
+data.
 
 ### Self-service password recovery
 
@@ -1254,6 +1490,29 @@ include both environment and release identity. Session names are
 Lax cookies, strict handling, and a two-hour session timeout. Publication CSRF
 cookies are `acp_demo_csrf` and `acp_live_csrf`; existing scoped protection and
 POST-only publication behavior remain in place.
+
+Events of the Heart documents are private. New uploads use
+`<storageRoot>/private/events-heart` in hosted environments and
+`private/events-heart` locally; neither directory may be exposed by the web
+server. School/supervisor downloads resolve registration ownership and student
+membership on each request. Admin downloads require an active admin session.
+Deletion requires POST and CSRF protection.
+
+Existing documents remain readable through authenticated download actions from
+the legacy `uploads/files/events_heart` directory. **Block direct HTTP access to
+`/files/events_heart/` before deploying this change**, including any aliases and
+symlinked upload locations. The checked-in Apache rewrite rule and local PHP
+router deny this path; Nginx or Apache hosts that bypass the release's
+`.htaccess` must install an equivalent deny rule in their virtual-host
+configuration. Verify unauthenticated requests to previously exposed URLs
+return 403/404, not the document. Keep the legacy directory until documents
+have been moved into private storage without changing their stored filenames.
+Review hosted access logs for previously exposed URLs. Local changes alone do
+not protect the hosted site.
+
+Run `php tests/manual/heart_events.php` locally for ownership, forged mutation,
+student membership, private upload and download-path regression checks.
+Database fixtures roll back; no hosted tests are permitted.
 
 Map each release's public `webroot/files` and `webroot/uploads` to **its own**
 approved persistent upload directories. Never expose private temporary

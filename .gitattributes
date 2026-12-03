@@ -34,3 +34,7 @@
 *.mo binary
 *.pdf binary
 *.phar binary
+*.bcmap binary
+*.ttf binary
+*.pfb binary
+*.wasm binary

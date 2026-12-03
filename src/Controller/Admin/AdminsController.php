@@ -429,14 +429,18 @@ class AdminsController extends AppController {
         }
 
         $this->set('convSD', $season);
-        $this->set('permissionFormSubmissions', (new \App\Service\PermissionFormSubmissions())->forSeason($seasonId));
+        $this->set('permissionFormSchools', $this->permissionFormSubmissionService()->groupedForSeason($seasonId));
+    }
+
+    protected function permissionFormSubmissionService(): \App\Service\PermissionFormSubmissions {
+        return new \App\Service\PermissionFormSubmissions();
     }
 
     public function downloadpermissionform(string $id) {
         $this->request->allowMethod(['get']);
         $this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
         $seasonId = (int)$this->request->getSession()->read('sess_admin_header_season_id');
-        $service = new \App\Service\PermissionFormSubmissions();
+        $service = $this->permissionFormSubmissionService();
         $submission = $service->find($id);
         if (!$submission || (int)($submission['conventionseason_id'] ?? 0) !== $seasonId) {
             throw new \Cake\Http\Exception\NotFoundException('Permission form not found.');
@@ -444,9 +448,29 @@ class AdminsController extends AppController {
 
         return $this->getResponse()
             ->withFile($service->filePath($submission), [
-                'download' => true,
+                'download' => $this->request->getQuery('preview') !== '1',
                 'name' => (string)($submission['original_name'] ?? 'permission-form.pdf'),
             ]);
+    }
+
+    public function deletepermissionform(string $id) {
+        $this->request->allowMethod(['post']);
+        $this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
+        if ((int)$this->request->getSession()->read('admin_id') <= 0
+            || strtolower((string)$this->request->getSession()->read('admin_username')) === 'squad') {
+            throw new \Cake\Http\Exception\ForbiddenException('Administrator permission to delete submissions is required.');
+        }
+        $seasonId = (int)$this->request->getSession()->read('sess_admin_header_season_id');
+        try {
+            $this->permissionFormSubmissionService()->delete($id, $seasonId);
+            $this->Flash->success('Submitted PDF deleted. Its saved copy has also been removed from the school Permission Forms page.');
+        } catch (\InvalidArgumentException $exception) {
+            throw new \Cake\Http\Exception\NotFoundException($exception->getMessage());
+        } catch (\RuntimeException $exception) {
+            $this->log('Permission form deletion: ' . $exception->getMessage(), 'error');
+            $this->Flash->error('The permission form could not be deleted completely. Please contact support before trying again.');
+        }
+        return $this->redirect(['action' => 'permissionforms']);
     }
 
     public function totalcount() {

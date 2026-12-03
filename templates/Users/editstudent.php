@@ -10,8 +10,6 @@ $(document).ready(function () {
 		
 		<div class="ersu_message"> <?php echo $this->Flash->render() ?></div>
 		
-			<h2 class="mt-3">Edit Student Info</h2>
-			  
 			<!-- dashboard-section-3 start-->
 			<div class="dashboard-form">
 				<h2 class="form-title">Edit Student Info</h2>
@@ -33,15 +31,13 @@ $(document).ready(function () {
 					</div>
 					
 					<div class="form-group">
-						<label for="name">Birth Year</label>
-						<div class="input text">
-						<?php echo $this->Form->select('Users.birth_year', $birthYearDD, ['id' => 'gender', 'label' => false, 'div' => false, 'class' => 'form-control required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?></div>
+						<label for="birth_year">Birth Year</label>
+						<?php echo $this->Form->select('Users.birth_year', $birthYearDD, ['id' => 'birth_year', 'label' => false, 'div' => false, 'class' => 'form-select required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?>
 					</div>
 					
 					<div class="form-group">
-						<label for="name">Gender</label>
-						<div class="input text">
-						<?php echo $this->Form->select('Users.gender', $genderDD, ['id' => 'gender', 'label' => false, 'div' => false, 'class' => 'form-control required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?></div>
+						<label for="gender">Gender</label>
+						<?php echo $this->Form->select('Users.gender', $genderDD, ['id' => 'gender', 'label' => false, 'div' => false, 'class' => 'form-select required', 'autocomplete' => 'off', 'empty' => 'Choose']); ?>
 					</div>
 					
 					<div class="form-group form-btns">

@@ -601,6 +601,9 @@ class ConventionregistrationsController extends AppController {
     }
 	
 	public function heartevents($slug=null) {
+        $this->request->allowMethod(['get', 'post']);
+        $this->assertHeartDocumentAdmin();
+        $this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
 
         $this->set('title', ADMIN_TITLE . 'Events of the heart');
         $this->viewBuilder()->setLayout('admin');
@@ -613,6 +616,9 @@ class ConventionregistrationsController extends AppController {
 		if($slug)
 		{
 			$CRDetails = $this->Conventionregistrations->find()->where(['Conventionregistrations.slug' => $slug])->contain(['Conventions'])->first();
+            if (!$CRDetails) {
+                throw new \Cake\Http\Exception\NotFoundException('Registration not found.');
+            }
 			$this->set('CRDetails', $CRDetails);
 			
 			$this->set('slug', $slug);
@@ -624,18 +630,33 @@ class ConventionregistrationsController extends AppController {
 
         if ($this->request->is('post')) {
             if (isset($this->request->getData()['action'])) {
-                $idList = implode(',', $this->request->getData()['chkRecordId']);
+                $ids = $this->request->getData('chkRecordId');
+                if (!is_array($ids) || !$ids) {
+                    throw new \Cake\Http\Exception\BadRequestException('Choose document records.');
+                }
+                foreach ($ids as $id) {
+                    if (filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+                        throw new \Cake\Http\Exception\BadRequestException('Invalid document ID.');
+                    }
+                }
+                $recordConditions = $condition + ['Heartevents.id IN' => array_map('intval', $ids)];
                 $action = $this->request->getData()['action'];
-                if ($idList) {
+                if ($ids) {
                     if ($action == "Activate") {
-                        $this->Heartevents->updateAll(['status' => '1'], ["id IN ($idList)"]);
+                        $this->Heartevents->updateAll(['status' => '1'], $recordConditions);
                         $this->Flash->success('Records are activated successfully.');
                     } elseif ($action == "Deactivate") {
-                        $this->Heartevents->updateAll(['status' => '0'], ["id IN ($idList)"]);
+                        $this->Heartevents->updateAll(['status' => '0'], $recordConditions);
                         $this->Flash->success('Records are deactivated successfully.');
                     } elseif ($action == "Delete") {
-                        $this->Heartevents->deleteAll(["id IN ($idList)"]);
+                        $records = $this->Heartevents->find()->where($recordConditions)->all();
+                        foreach ($records as $record) {
+                            $this->Heartevents->deleteOrFail($record);
+                            (new \App\Service\HeartEventFiles())->remove((string)$record->mediafile_file_system_name);
+                        }
                         $this->Flash->success('Records are deleted successfully.');
+                    } else {
+                        throw new \Cake\Http\Exception\BadRequestException('Invalid document action.');
                     }
                 }
             }
@@ -651,8 +672,12 @@ class ConventionregistrationsController extends AppController {
                 $searchArr = $this->request->getParam('pass', []);
                 foreach ($searchArr as $val) {
                     if (strpos($val, ":") !== false) {
-                        $vars = explode(":", $val);
-                        ${$vars[0]} = urldecode($vars[1]);
+                        [$key, $value] = explode(':', $val, 2);
+                        if ($key === 'convention_id') {
+                            $convention_id = urldecode($value);
+                        } elseif ($key === 'season_year') {
+                            $season_year = urldecode($value);
+                        }
                     }
                 }
             }
@@ -660,12 +685,12 @@ class ConventionregistrationsController extends AppController {
 
         if (isset($convention_id) && $convention_id != '') {
             $separator[] = 'convention_id:' . urlencode($convention_id);
-            $condition[] = "(Heartevents.convention_id = '".addslashes($convention_id)."')";
+            $condition['Heartevents.convention_id'] = $convention_id;
             $this->set('convention_id', $convention_id);
         }
 		if (isset($season_year) && $season_year != '') {
             $separator[] = 'season_year:' . urlencode($season_year);
-            $condition[] = "(Heartevents.season_year = '".addslashes($season_year)."')";
+            $condition['Heartevents.season_year'] = $season_year;
             $this->set('season_year', $season_year);
         }
 		
@@ -676,13 +701,15 @@ class ConventionregistrationsController extends AppController {
         $this->set('heartevents', $this->paginate($this->Heartevents));
         if ($this->request->is("ajax")) {
             $this->viewBuilder()->disableAutoLayout();
-            $this->viewBuilder()->setTemplatePath('Element' . DS . 'Admin/Heartevents');
+            $this->viewBuilder()->setTemplatePath('element/Admin/Conventionregistrations');
             $this->render('heartevents');
         }
     }
 	
 	public function removedocument($eventheart_slug = null, $conv_reg_slug = null) {
-		
+		$this->request->allowMethod(['post']);
+		$this->assertHeartDocumentAdmin();
+		$this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
 		$convRedG = $this->Conventionregistrations->find()->where(['Conventionregistrations.slug' => $conv_reg_slug])->first();
 		if($convRedG)
 		{
@@ -691,11 +718,9 @@ class ConventionregistrationsController extends AppController {
 			
 			if($checkExists)
 			{
-				// to remove document as well
-				@unlink(UPLOAD_EVENTS_HEART_PATH.$checkExists->mediafile_file_system_name);
-				
+				$this->Heartevents->deleteOrFail($checkExists);
+				(new \App\Service\HeartEventFiles())->remove((string)$checkExists->mediafile_file_system_name);
 				$this->Flash->success('Events of the heart removed successfully.');
-				$this->Heartevents->deleteAll(["slug" => $eventheart_slug]);
 			}
 			else
 			{
@@ -708,6 +733,30 @@ class ConventionregistrationsController extends AppController {
 		}
 		
 		$this->redirect(['controller' => 'conventionregistrations', 'action' => 'heartevents', $conv_reg_slug]);
+    }
+
+    public function downloadheartdocument($slug = null)
+    {
+        $this->request->allowMethod(['get']);
+        $this->assertHeartDocumentAdmin();
+        $this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
+        $record = $this->Heartevents->find()->where(['Heartevents.slug' => $slug])->first();
+        if (!$record) {
+            throw new \Cake\Http\Exception\NotFoundException('Document not found.');
+        }
+        return $this->getResponse()
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withFile((new \App\Service\HeartEventFiles())->path((string)$record->mediafile_file_system_name), [
+                'download' => true, 'name' => (string)$record->mediafile_original_file_name,
+            ])->withType('application/octet-stream');
+    }
+
+    private function assertHeartDocumentAdmin(): void
+    {
+        $adminId = (int)$this->request->getSession()->read('admin_id');
+        if ($adminId <= 0 || !$this->fetchTable('Admins')->exists(['id' => $adminId, 'status' => 1])) {
+            throw new \Cake\Http\Exception\ForbiddenException('Active administrator access required.');
+        }
     }
 	
 	public function approvejudgeregistration($slug=null) {

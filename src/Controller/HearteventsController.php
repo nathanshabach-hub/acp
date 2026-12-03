@@ -1,292 +1,206 @@
 <?php
+declare(strict_types=1);
 
 namespace App\Controller;
-use Cake\ORM\TableRegistry;
-use Cake\Datasource\ConnectionManager;
-use App\Controller\AppController;
-use Cake\Core\Configure;
-use Cake\Core\Configure\Engine\PhpConfig;
-use App\Utility\LegacyEmail as Email;
-use Cake\I18n\I18n;
+
+use App\Service\HeartEventAccess;
+use App\Service\HeartEventFiles;
+use Cake\Http\Exception\ForbiddenException;
+use Cake\Http\Exception\NotFoundException;
 
 #[\AllowDynamicProperties]
-class HearteventsController extends AppController {
+class HearteventsController extends AppController
+{
+    public array $paginate = ['limit' => 30, 'order' => ['Heartevents.season_year' => 'DESC', 'Heartevents.id' => 'DESC']];
 
-    public array $paginate = ['limit' => 50];
-	
-	public function initialize(): void {
+    public function initialize(): void
+    {
         parent::initialize();
-		$this->loadComponent('RequestHandler');
-		$this->loadComponent('PImage');
-		$this->loadComponent('PImageTest');
-
-        // Include the FlashComponent
         $this->loadComponent('Flash');
-
-        $this->loadModel("Users"); 
-		$this->loadModel("Emailtemplates");
-		$this->loadModel("Users");
-		$this->loadModel("Conventionregistrations");
-		$this->loadModel("Conventionregistrationstudents");
+        $this->loadModel('Users');
+        $this->loadModel('Conventionregistrations');
     }
-	
-	public function viewlist() {
 
-        $this->userLoginCheck();
-        $this->multiLoginCheck(array("School","Teacher_Parent"));
-		
-        $this->set("title_for_layout", "Events of the Heart" . TITLE_FOR_PAGES);
+    public function viewlist()
+    {
+        $this->request->allowMethod(['get', 'post']);
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        [$user, $registration, $studentIds] = $this->accessContext();
         $this->viewBuilder()->setLayout('home');
-        
-		$this->set('active_cr_eventsheart','active');
-		
-        $msgString = '';
-
-		$user_id = $this->request->getSession()->read("user_id");
-		$user_type 	= $this->request->getSession()->read("user_type");
-		$userDetails = null;
-		if (!empty($user_id)) {
-			$userDetails = $this->Users->find()->where(['Users.id' => $user_id])->first();
-		}
-        $this->set('userDetails', $userDetails);
-
-        $separator = array();
-        $condition = array();
-		
-		if($this->request->getSession()->read("sess_selected_convention_registration_id")>0)
-		{
-			$condition[] = "(Heartevents.conventionregistration_id = '".$this->request->getSession()->read("sess_selected_convention_registration_id")."')";
-		}
-		else
-		{
-			$this->Flash->error('Please choose convention registration first.');
-			$this->redirect(['controller' => 'users', 'action' => 'dashboard']);
-		}
-		
-		// if teacher is logged in, then only show documents uploaded by teacher
-		if($user_type == "Teacher_Parent")
-		{
-			$condition[] = "(Heartevents.uploaded_by_user_id = '".$user_id."')";
-		}
-
-        if ($this->request->is('post')) {
-            if (isset($this->request->getData()['action'])) {
-                $idList = implode(',', $this->request->getData()['chkRecordId']);
-                $action = $this->request->getData()['action'];
-                if ($idList) {
-                    if ($action == "Activate") {
-                        $this->Heartevents->updateAll(['status' => '1'], ["id IN ($idList)"]);
-                        $this->Flash->success('Records are activated successfully.');
-                    } elseif ($action == "Deactivate") {
-                        $this->Heartevents->updateAll(['status' => '0'], ["id IN ($idList)"]);
-                        $this->Flash->success('Records are deactivated successfully.');
-                    } elseif ($action == "Delete") {
-                        $this->Heartevents->deleteAll(["id IN ($idList)"]);
-                        $this->Flash->success('Records are deleted successfully.');
-                    }
-                }
-            }
-
-            if (isset($this->request->getData()['Heartevents']['keyword']) && $this->request->getData()['Heartevents']['keyword'] != '') {
-                $keyword = trim($this->request->getData()['Heartevents']['keyword']);
-            }
-        } elseif ($this->request->getParam('pass')) {
-            if (isset($this->request->getParam('pass', [])[0]) && $this->request->getParam('pass', [])[0] != '') {
-                $searchArr = $this->request->getParam('pass', []);
-                foreach ($searchArr as $val) {
-                    if (strpos($val, ":") !== false) {
-                        $vars = explode(":", $val);
-                        ${$vars[0]} = urldecode($vars[1]);
-                    }
-                }
-            }
+        $this->set('title_for_layout', 'Events of the Heart' . TITLE_FOR_PAGES);
+        $this->set('active_cr_eventsheart', 'active');
+        $this->set('userDetails', $user);
+        if ($this->request->getData('action') !== null) {
+            throw new ForbiddenException('Bulk changes to Events of the Heart are not supported.');
         }
 
-        if (isset($keyword) && $keyword != '') {
-            $separator[] = 'keyword:' . urlencode($keyword);
-            $condition[] = "(Heartevents.name LIKE '%".addslashes($keyword)."%')";
-            $this->set('keyword', $keyword);
+        $keyword = (string)$this->request->getData('Heartevents.keyword', $this->request->getQuery('keyword', ''));
+        foreach ((array)$this->request->getParam('pass', []) as $value) {
+            if (str_starts_with((string)$value, 'keyword:')) {
+                $keyword = urldecode(substr($value, 8));
+            }
         }
-        //pr($condition);exit;
-        $separator = implode("/", $separator);
-        $this->set('separator', $separator);
-        $this->paginate = ['contain' => ['Conventions','Students','Uploadeduser'],'conditions' => $condition, 'limit' => 30, 'order' => ['Heartevents.season_year' => 'DESC','Heartevents.id' => 'DESC']];
-        $this->set('heartevents', $this->paginate($this->Heartevents));
-        if ($this->request->is("ajax")) {
-            $this->viewBuilder()->setLayout(($this->request->is("ajax")) ? "" : "default");
-            $this->viewBuilder()->setTemplatePath('Element' . DS . 'Heartevents');
-            $this->render('viewlist');
+        $keyword = trim($keyword);
+        $query = $this->Heartevents->find()->contain(['Conventions', 'Students', 'Uploadeduser'])
+            ->where($this->recordScope($user, $registration, $studentIds));
+        if ($keyword !== '') {
+            $query->where(['Heartevents.mediafile_title LIKE' => '%' . $keyword . '%']);
+        }
+        $this->set('keyword', $keyword);
+        $this->set('separator', $keyword !== '' ? 'keyword:' . urlencode($keyword) : '');
+        $this->set('heartevents', $this->paginate($query));
+        if ($this->request->is('ajax')) {
+            $this->viewBuilder()->disableAutoLayout();
+            $this->viewBuilder()->setTemplatePath('element/Heartevents');
         }
     }
-	
-	public function addnew() {
-		
-		$this->userLoginCheck();
-		$this->multiLoginCheck(array("School","Teacher_Parent"));
-		
-		//echo ' fsdf sdf sdf d';exit;
-		$this->viewBuilder()->setLayout("home");
-        $this->set("title_for_layout", "Add Events of the Heart " . TITLE_FOR_PAGES);
-		
-		$this->set('active_cr_eventsheart','active');
-		
-		$user_id = $this->request->getSession()->read("user_id");
-		$user_type 	= $this->request->getSession()->read("user_type");
-		$userDetails = null;
-		if (!empty($user_id)) {
-			$userDetails = $this->Users->find()->where(['Users.id' => $user_id])->first();
-		}
-        $this->set('userDetails', $userDetails);
-		
-		if($this->request->getSession()->read("sess_selected_convention_registration_id")>0)
-		{
-			$sess_selected_convention_registration_id = $this->request->getSession()->read("sess_selected_convention_registration_id");
-			
-			// to get convention registration details
-			$conventionRegD = $this->Conventionregistrations->find()->where(['Conventionregistrations.id' => $sess_selected_convention_registration_id])->first();
-			
-			$$conditionCR = array();
-			$conditionCR[] = "(Conventionregistrationstudents.conventionregistration_id = '".$sess_selected_convention_registration_id."')";
-			
-			// to check if teacher is logged in then teacher can only see students assigned to him
-			if($user_type == "Teacher_Parent")
-			{
-				$conditionCR[] = "(Conventionregistrationstudents.teacher_parent_id = '".$user_id."')";
-			}
-			
-			// to get list of all students selected for this convention registrations
-			$selectedSCR = $this->Conventionregistrationstudents->find()->where($conditionCR)->all();
-			$selectedStudentsCR = array();
-			$selectedStudentsCR[] = 0;
-			foreach($selectedSCR as $sels)
-			{
-				$selectedStudentsCR[] = $sels->student_id;
-			}
-			$selectedStudentsCRImplode = implode(",",$selectedStudentsCR);
-			
-			// to get details of student selected for this convention registration
-			$condSchoolS = array();
-			$condSchoolS[] = "(Users.id IN ($selectedStudentsCRImplode) )";
-			$condSchoolS[] = "(Users.user_type = 'Student')";
-			$condSchoolS[] = "(Users.status != '2')";
-			$studentsListSchool = $this->Users->find()->where($condSchoolS)->order(['Users.first_name' => 'ASC'])->all();
-			
-			$studentSchoolDD = array();
-			foreach($studentsListSchool as $ssl)
-			{
-				$studentSchoolDD[$ssl->id] = $ssl->first_name.' '.$ssl->middle_name.' '.$ssl->last_name;
-			}
-			$this->set('studentSchoolDD', $studentSchoolDD);
-		}
-		else
-		{
-			$this->Flash->error('Please choose convention registration first.');
-			$this->redirect(['controller' => 'users', 'action' => 'dashboard']);
-		}
-		
-        $heartevents = $this->Heartevents->newEntity([]);
+
+    public function addnew()
+    {
+        $this->request->allowMethod(['get', 'post']);
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        [$user, $registration, $studentIds] = $this->accessContext();
+        $this->viewBuilder()->setLayout('home');
+        $this->set('title_for_layout', 'Add Events of the Heart ' . TITLE_FOR_PAGES);
+        $this->set('active_cr_eventsheart', 'active');
+        $this->set('userDetails', $user);
+        $students = $this->Users->find()->where(['Users.id IN' => $studentIds ?: [0], 'Users.status !=' => 2])
+            ->orderBy(['Users.first_name' => 'ASC'])->all();
+        $studentSchoolDD = [];
+        foreach ($students as $student) {
+            $studentSchoolDD[$student->id] = trim($student->first_name . ' ' . $student->middle_name . ' ' . $student->last_name);
+        }
+        $this->set('studentSchoolDD', $studentSchoolDD);
+        $heartevents = $this->Heartevents->newEmptyEntity();
         if ($this->request->is('post')) {
-            $data = $this->Heartevents->patchEntity($heartevents, $this->request->getData());
-            if (count($data->getErrors()) == 0) {
-				
-				$uploadFile = $this->request->getData('Heartevents.event_document');
-				$originalFileName = '';
-				if (is_array($uploadFile)) {
-					$originalFileName = (string)($uploadFile['name'] ?? '');
-				} elseif (is_object($uploadFile) && method_exists($uploadFile, 'getClientFilename')) {
-					$uploadError = method_exists($uploadFile, 'getError') ? (int)$uploadFile->getError() : UPLOAD_ERR_OK;
-					if ($uploadError === UPLOAD_ERR_OK) {
-						$originalFileName = (string)$uploadFile->getClientFilename();
-					}
-				}
-
-				if ($originalFileName !== '') {
-					$data->mediafile_original_file_name = $originalFileName;
-
-					$specialCharacters = array('#', '$', '%', '@', '+', '=', '\\', '/', '"', ' ', "'", ':', '~', '`', '!', '^', '*', '(', ')', '|', "&");
-					$toReplace = '-';
-					$sanitizedFileName = str_replace($specialCharacters, $toReplace, $originalFileName);
-
-					if (is_object($uploadFile) && method_exists($uploadFile, 'moveTo')) {
-						$ext = pathinfo($sanitizedFileName, PATHINFO_EXTENSION);
-						$base = pathinfo($sanitizedFileName, PATHINFO_FILENAME);
-						$base = trim($base, '-');
-						if ($base === '') {
-							$base = 'event-heart-file';
-						}
-						$fileSystemName = $base . '-' . time() . '-' . rand(100, 1000000);
-						if ($ext !== '') {
-							$fileSystemName .= '.' . strtolower($ext);
-						}
-						$uploadFile->moveTo(UPLOAD_EVENTS_HEART_PATH . $fileSystemName);
-						$data->mediafile_file_system_name = $fileSystemName;
-					} elseif (is_array($uploadFile)) {
-						$uploadFile['name'] = $sanitizedFileName;
-						$returnedUploadImageArray = $this->PImage->upload($uploadFile, UPLOAD_EVENTS_HEART_PATH);
-						$data->mediafile_file_system_name = $returnedUploadImageArray[0];
-					}
-				}
-				
-                $data->slug = 'events-heart-'.$sess_selected_convention_registration_id.'-'.time().'-'.rand(100,1000000);
-				
-				$data->conventionregistration_id	= $sess_selected_convention_registration_id;
-				$data->convention_id				= $conventionRegD->convention_id;
-				$data->user_id						= $conventionRegD->user_id;
-				$data->season_id 					= $conventionRegD->season_id;
-				$data->season_year 					= $conventionRegD->season_year;
-				$data->uploaded_by_user_id 			= $user_id;
-				
-                $data->created = date('Y-m-d H:i:s');
-                $data->modified = date('Y-m-d H:i:s');
-                if ($this->Heartevents->save($data)) {
-					
-					$this->Flash->success('Events of the heart saved successfully.');
-                    $this->redirect(['controller' => 'heartevents', 'action' => 'viewlist']);
-                }
-            } else {
-                // $this->Flash->error('Please below listed errors.');
+            $studentId = filter_var($this->request->getData('Heartevents.student_id'), FILTER_VALIDATE_INT);
+            if (!$studentId || !array_key_exists($studentId, $studentSchoolDD)) {
+                throw new ForbiddenException('Choose a student registered with your school and assigned to you.');
             }
+            $title = trim((string)$this->request->getData('Heartevents.mediafile_title', ''));
+            $upload = $this->request->getUploadedFile('Heartevents.event_document');
+            $files = new HeartEventFiles();
+            $stored = null;
+            try {
+                if ($title === '' || mb_strlen($title) > 255 || $upload === null) {
+                    throw new \DomainException('Choose a document and enter a title of at most 255 characters.');
+                }
+                $stored = $files->store($upload);
+                $heartevents->set([
+                    'student_id' => $studentId,
+                    'mediafile_title' => $title,
+                    'mediafile_original_file_name' => $stored['original_name'],
+                    'mediafile_file_system_name' => $stored['stored_name'],
+                    'slug' => 'events-heart-' . bin2hex(random_bytes(16)),
+                    'conventionregistration_id' => (int)$registration['id'],
+                    'convention_id' => (int)$registration['convention_id'],
+                    'user_id' => (int)$registration['user_id'],
+                    'season_id' => (int)$registration['season_id'],
+                    'season_year' => (int)$registration['season_year'],
+                    'uploaded_by_user_id' => (int)$user->id,
+                    'created' => date('Y-m-d H:i:s'),
+                    'modified' => date('Y-m-d H:i:s'),
+                ]);
+                $this->Heartevents->saveOrFail($heartevents);
+            } catch (\DomainException $error) {
+                $this->Flash->error($error->getMessage());
+                $this->set('heartevents', $heartevents);
+                return;
+            } catch (\Exception $error) {
+                if ($stored !== null) {
+                    $files->remove($stored['stored_name']);
+                }
+                $this->log('Events of the Heart upload failed: ' . $error->getMessage(), 'error');
+                $this->Flash->error('The document could not be saved. Please try again or contact the Events team.');
+                $this->set('heartevents', $heartevents);
+                return;
+            }
+            $this->Flash->success('Events of the heart saved successfully.');
+            return $this->redirect(['action' => 'viewlist']);
         }
         $this->set('heartevents', $heartevents);
     }
-	
-	public function removedocument($eventheart_slug = null) {
-		
-		$this->userLoginCheck();
-		$this->schoolAdminLoginCheck();
-		
-        $user_id = $this->request->getSession()->read("user_id");
-		$userDetails = $this->Users->find()->where(['Users.id' => $user_id])->first();
-        $this->set('userDetails', $userDetails);
-		
-		if($this->request->getSession()->read("sess_selected_convention_registration_id")>0)
-		{
-			$sess_selected_convention_registration_id = $this->request->getSession()->read("sess_selected_convention_registration_id");
-			
-			// to check if slug exists
-			$checkExists = $this->Heartevents->find()->where(['Heartevents.slug' => $eventheart_slug,'Heartevents.conventionregistration_id' => $sess_selected_convention_registration_id])->first();
-			if($checkExists)
-			{
-				// to remove document as well
-				@unlink(UPLOAD_EVENTS_HEART_PATH.$checkExists->mediafile_file_system_name);
-				
-				$this->Flash->success('Events of the heart removed successfully.');
-				$this->Heartevents->deleteAll(["slug" => $eventheart_slug]);
-			}
-			else
-			{
-				$this->Flash->error('Invalid supervisor details.');
-			}
-		}
-		else
-		{
-			$this->Flash->error('Please choose convention registration first.');
-			$this->redirect(['controller' => 'users', 'action' => 'dashboard']);
-		}
-		
-		$this->redirect(['controller' => 'heartevents', 'action' => 'viewlist']);
+
+    public function download($slug = null)
+    {
+        $this->request->allowMethod(['get']);
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        [$user, $registration, $studentIds] = $this->accessContext();
+        $record = $this->Heartevents->find()
+            ->where($this->recordScope($user, $registration, $studentIds))
+            ->where(['Heartevents.slug' => $slug])->first();
+        if (!$record) {
+            throw new NotFoundException('Document not found.');
+        }
+        return $this->getResponse()
+            ->withHeader('X-Content-Type-Options', 'nosniff')
+            ->withFile((new HeartEventFiles())->path((string)$record->mediafile_file_system_name), [
+                'download' => true, 'name' => (string)$record->mediafile_original_file_name,
+            ])->withType('application/octet-stream');
     }
 
-}
+    public function removedocument($slug = null)
+    {
+        $this->request->allowMethod(['post']);
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        [$user, $registration, $studentIds] = $this->accessContext();
+        if ($user->user_type !== 'School') {
+            throw new ForbiddenException('Only the school can remove documents.');
+        }
+        $record = $this->Heartevents->find()
+            ->where($this->recordScope($user, $registration, $studentIds))
+            ->where(['Heartevents.slug' => $slug])->first();
+        if (!$record) {
+            throw new NotFoundException('Document not found.');
+        }
+        $this->Heartevents->deleteOrFail($record);
+        (new HeartEventFiles())->remove((string)$record->mediafile_file_system_name);
+        $this->Flash->success('Events of the heart removed successfully.');
+        return $this->redirect(['action' => 'viewlist']);
+    }
 
-?>
+    private function accessContext(): array
+    {
+        $this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
+        $session = $this->request->getSession();
+        $userId = (int)$session->read('user_id');
+        $access = new HeartEventAccess($this->Conventionregistrations->getConnection());
+        try {
+            $registration = $access->registration((int)$session->read('sess_selected_convention_registration_id'), $userId);
+        } catch (ForbiddenException $error) {
+            $session->delete('sess_selected_convention_registration_id');
+            $session->delete('sess_selected_convention_id');
+            $this->Flash->error('Please choose a convention registration belonging to your school.');
+            throw $error;
+        }
+        $user = $this->Users->get($userId);
+        $studentIds = $access->studentIds($registration, $userId, (string)$user->user_type);
+
+        return [$user, $registration, $studentIds];
+    }
+
+    private function recordScope($user, array $registration, array $studentIds): array
+    {
+        $scope = [
+            'Heartevents.conventionregistration_id' => (int)$registration['id'],
+            'Heartevents.user_id' => (int)$registration['user_id'],
+            'Heartevents.student_id IN' => $studentIds ?: [0],
+        ];
+        if ($user->user_type === 'Teacher_Parent') {
+            $scope['Heartevents.uploaded_by_user_id'] = (int)$user->id;
+        }
+        return $scope;
+    }
+}

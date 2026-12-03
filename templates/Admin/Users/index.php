@@ -13,11 +13,11 @@
 <div class="content-wrapper admin-schools-page admin-list-page">
     <section class="content-header">
       <h1>
-         Manage Schools/Homeschools 
+         <?php echo h($listTitle); ?>
       </h1>
       <ol class="breadcrumb">
           <li><?php echo $this->Html->link('<i class="fa fa-dashboard"></i> <span>Dashboard</span> ', array('controller'=>'admins', 'action'=>'dashboard'), array('escape'=>false));?></li>
-          <li class="active"> Schools List </li>
+          <li class="active"><?php echo h($listTitle); ?></li>
       </ol>
     </section>
 
@@ -29,12 +29,12 @@
                     <div class="form-group align_box dtpickr_inputs">
                        <span class="hints">Search by Customer Code, School Name or Email Address</span>
                        <span class="hint">
-                           <?php echo $this->Form->input('Users.keyword', ['label'=>false, 'type'=>'text',  'div'=>false, 'class'=>'form-control', 'placeholder'=>'Customer Code, School Name or Email Address']); ?>
+                           <?php echo $this->Form->input('Users.keyword', ['label'=>false, 'type'=>'text', 'value' => $keyword ?? '', 'div'=>false, 'class'=>'form-control', 'placeholder'=>'Customer Code, School Name or Email Address']); ?>
                        </span>
                       
                        <div class="admin_asearch">
                             <div class="ad_s ajshort"> <?php echo $this->Form->button('Search', ['class'=>'btn btn-info admin_ajax_search', 'type'=>'button']); ?></div>
-                            <div class="ad_cancel"> <?php echo $this->Html->link('Clear Search', ['controller'=>'users', 'action'=>'index'], ['escape'=>false, 'class'=>'btn btn-default canlcel_le']);?></div>
+                            <div class="ad_cancel"> <?php echo $this->Html->link('Clear Search', ['controller'=>'users', 'action'=>$listAction], ['escape'=>false, 'class'=>'btn btn-default canlcel_le']);?></div>
                        </div>
                     </div>
                 <?php echo $this->Form->end(); ?>
@@ -42,6 +42,7 @@
 				<?php echo $this->Html->link('<i class="fa fa-plus"></i> Add School/Homeschool', ['controller'=>'users', 'action'=>'add'], ['escape'=>false, 'class'=>'btn btn-default']);?>
 				
 				<?php echo $this->Html->link('<i class="fa fa-download"></i> Download CSV Format', ['controller'=>'users', 'action'=>'downloadcsvformat'], ['escape'=>false, 'class'=>'btn btn-default']);?>
+				<?php echo $this->Html->link('<i class="fa fa-download"></i> Export All Schools CSV', ['controller'=>'users', 'action'=>'exportschoolscsv'], ['escape'=>false, 'class'=>'btn btn-default']);?>
 				
 				<?php echo $this->Html->link('<i class="fa fa-upload"></i> Import CSV', ['controller'=>'users', 'action'=>'csvimport'], ['escape'=>false, 'class'=>'btn btn-default']);?>
 				

@@ -5,6 +5,8 @@
 namespace App\Controller;
 
 use App\Controller\AppController;
+use App\Service\PasswordReset;
+use App\Service\SupervisorSetup;
 use Cake\Event\EventInterface;
 use App\Utility\LegacyEmail as Email;
 use Cake\Mailer\Mailer;
@@ -106,8 +108,11 @@ class UsersController extends AppController {
                     return;
                 }
             } else {
-                // Step 1 :: To check in users table
-                $userInfo = $this->Users->find()->where(['Users.email_address' => $email_address, 'Users.user_type' => $user_type])->first();
+                $identity = ['Users.email_address' => $email_address];
+                if ($user_type === 'Teacher_Parent' && preg_match('/\ASUP-([1-9][0-9]{0,17})\z/i', $email_address, $matches)) {
+                    $identity = ['Users.id' => (int)$matches[1]];
+                }
+                $userInfo = $this->Users->find()->where($identity + ['Users.user_type' => $user_type])->first();
             }
             //$this->prx($userInfo);
             if ($userInfo)
@@ -124,7 +129,8 @@ class UsersController extends AppController {
                 elseif ($userInfo->status == 3) {
                     $this->Flash->error('Your account is rejected. Please contact events team.');
                 }				
-                elseif (($user_type === 'Student' && $studentCredentials !== null) || ($user_type !== 'Student' && crypt($password, $userInfo->password) == $userInfo->password)) {
+                elseif (($user_type === 'Student' && $studentCredentials !== null) || ($user_type !== 'Student' && !empty($userInfo->password)
+                    && !str_contains($password, "\0") && hash_equals($userInfo->password, crypt($password, $userInfo->password)))) {
                     
                     
                     //$this->prx($userInfo);
@@ -693,6 +699,115 @@ class UsersController extends AppController {
     public function teachersetpassword($email_address = NULL, $enc_email = NULL, $userID = NULL, $enc_userID = NULL) {
         $this->Flash->error('Supervisor account setup is temporarily unavailable. Please contact the events team.');
         return $this->redirect(['controller' => 'users', 'action' => 'login']);
+    }
+
+    public function supervisorsetup()
+    {
+        $this->request->allowMethod(['get', 'post']);
+        $this->viewBuilder()->setLayout('home');
+        $this->set('title_for_layout', 'Supervisor Password Setup ' . TITLE_FOR_PAGES);
+        $this->response = $this->response->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
+        if (!$this->request->is('post')) {
+            return;
+        }
+
+        $input = (array)$this->request->getData('Supervisor');
+        foreach (['login_id', 'code', 'password', 'confirmation'] as $key) {
+            if (!is_string($input[$key] ?? null)) {
+                throw new \Cake\Http\Exception\BadRequestException('Complete all supervisor setup fields.');
+            }
+        }
+
+        try {
+            $connection = $this->Users->getConnection();
+            if (!(new PasswordReset($connection))->allowRequest($this->request->clientIp(), 'supervisor-setup', 30)) {
+                $this->Flash->error('Too many supervisor setup attempts. Please wait 15 minutes.');
+                return;
+            }
+            preg_match('/\ASUP-([1-9][0-9]{0,17})\z/i', trim($input['login_id']), $matches);
+            (new SupervisorSetup($connection))->setup(
+                (int)($matches[1] ?? 0), $input['code'], $input['password'], $input['confirmation']
+            );
+            $this->Flash->success('Password saved. Select Supervisor and sign in with your Supervisor ID and new password.');
+            return $this->redirect(['action' => 'login']);
+        } catch (\DomainException $error) {
+            $this->Flash->error($error->getMessage());
+        } catch (\Exception $error) {
+            $this->log('Supervisor password setup failed: ' . $error->getMessage(), 'error');
+            $this->Flash->error('Supervisor password setup is unavailable. Please contact the events team.');
+        }
+    }
+
+    public function bulksupervisoraccess()
+    {
+        $this->request->allowMethod(['post']);
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        $school = $this->crossSchoolAccount();
+        $this->viewBuilder()->setLayout('home');
+        $this->set('title_for_layout', 'Bulk Supervisor Setup Codes ' . TITLE_FOR_PAGES);
+        $this->set('active_teachers', 'active');
+        $this->set('userDetails', $school);
+        $this->response = $this->response->withHeader('Cache-Control', 'private, no-store, max-age=0')
+            ->withHeader('Referrer-Policy', 'no-referrer');
+        try {
+            $portal = new SupervisorSetup($this->Users->getConnection());
+            if ($this->request->getData('confirm_issue') === '1') {
+                $this->set('issued', $portal->issueBulk((int)$school->id));
+            } else {
+                $this->set('supervisors', $portal->bulkSupervisors((int)$school->id));
+            }
+        } catch (\DomainException $error) {
+            $this->Flash->error($error->getMessage());
+            return $this->redirect(['action' => 'teachers']);
+        } catch (\Exception $error) {
+            $this->log('Bulk supervisor code issuance failed for school ' . (int)$school->id . ': ' . $error->getMessage(), 'error');
+            $this->Flash->error('Bulk setup is unavailable. No code changes were saved. Please contact the events team.');
+            return $this->redirect(['action' => 'teachers']);
+        }
+    }
+
+    public function supervisoraccess($slug = null)
+    {
+        $this->request->allowMethod(['get', 'post']);
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        $school = $this->crossSchoolAccount();
+        $supervisor = $this->Users->find()->where([
+            'Users.slug' => $slug, 'Users.school_id' => $school->id, 'Users.user_type' => 'Teacher_Parent',
+        ])->first();
+        if (!$supervisor) {
+            throw new \Cake\Http\Exception\NotFoundException('Supervisor not found in your school list.');
+        }
+
+        $this->viewBuilder()->setLayout('home');
+        $this->set('title_for_layout', 'Supervisor Portal Access ' . TITLE_FOR_PAGES);
+        $this->set('active_teachers', 'active');
+        $this->set('userDetails', $school);
+        $this->set('supervisor', $supervisor);
+        $this->set('eligible', SupervisorSetup::eligible(
+            (int)$supervisor->status, (int)$supervisor->activation_status, !empty($supervisor->password)
+        ));
+        $this->response = $this->response->withHeader('Cache-Control', 'private, no-store')->withHeader('Referrer-Policy', 'no-referrer');
+        if ($this->request->is('post')) {
+            if ($this->request->getData('confirm_issue') !== '1') {
+                $this->Flash->error('Confirm that you want to issue a single-use code.');
+                return;
+            }
+            try {
+                $portal = new SupervisorSetup($this->Users->getConnection());
+                $this->set('code', $portal->issue((int)$supervisor->id, (int)$school->id));
+            } catch (\DomainException $error) {
+                $this->Flash->error($error->getMessage());
+            } catch (\Exception $error) {
+                $this->log('Supervisor code issuance failed for account ' . (int)$supervisor->id . ': ' . $error->getMessage(), 'error');
+                $this->Flash->error('A setup code could not be issued. Please contact the events team.');
+            }
+        }
     }
 
     private function crossSchoolAccount()
@@ -1466,73 +1581,38 @@ class UsersController extends AppController {
     }
     
     public function teachers() {
-
-        $this->userLoginCheck();
-        $this->schoolAdminLoginCheck();
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        $school = $this->crossSchoolAccount();
         
         $this->set("title_for_layout", "Supervisors List" . TITLE_FOR_PAGES);
         $this->viewBuilder()->setLayout('home');
         
         $this->set('active_teachers','active');
         
-        $msgString = '';
+        $user_id = $school->id;
+        $this->set('userDetails', $school);
 
-        $user_id = $this->request->getSession()->read("user_id");
-
-        $userDetails = null;
-        if (!empty($user_id)) {
-            $userDetails = $this->Users->find()->where(['Users.id' => $user_id])->first();
-        }
-        $this->set('userDetails', $userDetails);
-
-        $separator = array();
         $keyword = '';
 
         if ($this->request->is('post')) {
-            if (isset($this->request->getData()['action'])) {
-                $idList = implode(',', $this->request->getData()['chkRecordId']);
-                $action = $this->request->getData()['action'];
-                if ($idList) {
-                    if ($action == "Activate") {
-                        $this->Users->updateAll(['status' => '1'], ["id IN ($idList)"]);
-                        $this->Flash->success('Records are activated successfully.');
-                    } elseif ($action == "Deactivate") {
-                        $this->Users->updateAll(['status' => '0'], ["id IN ($idList)"]);
-                        $this->Flash->success('Records are deactivated successfully.');
-                    } elseif ($action == "Delete") {
-                        $this->Users->deleteAll(["id IN ($idList)"]);
-                        $this->Flash->success('Records are deleted successfully.');
-                    }
-                }
-            }
-
-            if (isset($this->request->getData()['Users']['keyword']) && $this->request->getData()['Users']['keyword'] != '') {
-                $keyword = trim($this->request->getData()['Users']['keyword']);
-            }
+            $search = $this->request->getData('Users.keyword');
+            $keyword = is_string($search) ? trim($search) : '';
         } else {
             $searchArr = (array)$this->request->getParam('pass', []);
             if (!empty($searchArr[0])) {
                 foreach ($searchArr as $val) {
-                    if (strpos($val, ":") !== false) {
-                        $vars = explode(":", $val);
-                        ${$vars[0]} = urldecode($vars[1]);
+                    if (str_starts_with($val, 'keyword:')) {
+                        $keyword = urldecode(substr($val, strlen('keyword:')));
                     }
                 }
             }
         }
 
-        if (!empty($keyword)) {
-            $separator[] = 'keyword:' . urlencode($keyword);
-            $this->set('keyword', $keyword);
-        }
+        $this->set('keyword', $keyword);
 
-        $separator = implode("/", $separator);
-        $this->set('separator', $separator);
-
-        if (empty($user_id)) {
-            return $this->redirect(['controller' => 'users', 'action' => 'login']);
-        }
-        
         $groups = [];
         foreach (['active' => 1, 'archive' => 2, 'inactive' => 0] as $group => $status) {
             $query = $this->Users->find()->where([
@@ -1618,71 +1698,56 @@ class UsersController extends AppController {
     }
     
     public function addteacher() {
-        
-        $this->userLoginCheck();
-        $this->schoolAdminLoginCheck();
-        
-        //echo ' fsdf sdf sdf d';exit;
-        $this->viewBuilder()->setLayout("home");
-        $this->set("title_for_layout", "Add Supervisors Details " . TITLE_FOR_PAGES);
-        
-        $this->set('active_teachers','active');
-        
-        $user_id = $this->request->getSession()->read("user_id");
-        $userDetails = $this->Users->find()->where(['Users.id' => $user_id])->first();
-        $this->set('userDetails', $userDetails);
-        
-        global $genderDD;
-        $this->set('genderDD', $genderDD);
-        
-        global $yesNoDD;
-        $this->set('yesNoDD', $yesNoDD);
-        
-        $users = $this->Users->newEntity([]);
-        if ($this->request->is('post')) {
-            
-            //$this->prx($this->request->getData());
-            
-            $flagCheck = 1;
-            
-            $data = $this->Users->patchEntity($users, $this->request->getData());
-            
-            // to check that this email not duplicate for one school
-            $checkEmailS = $this->Users->find()->where(['Users.email_address' => $data->email_address,'Users.school_id' => $user_id])->first();
-            
-            // to check if this email exists - in admins table
-            $checkEmailA = $this->Admins->find()->where(['Admins.email' => $data->email_address])->first();
-            
-            if($checkEmailA || $checkEmailS)
-            {
-                $flagCheck = 0;
-                $this->Flash->error('Email address already exists.');
-            }
-            
-            if (count($data->getErrors()) == 0 && $flagCheck == 1) {
-
-                $slug = $this->getSlug($this->request->getData()['Users']['first_name'] . ' ' . time(), 'Users');
-                $data->slug = $slug;
-                
-                $data->user_type = 'Teacher_Parent';
-                $data->school_id = $user_id;
-                $data->status = 0;
-                $data->activation_status = 0;
-                $data->created = date('Y-m-d H:i:s');
-                $data->modified = date('Y-m-d H:i:s');
-                if ($resultUT = $this->Users->save($data)) {
-                    $this->Flash->success('Supervisor details added successfully.');
-                    $this->Flash->error('Supervisor account setup is temporarily unavailable; no invitation was sent. Please contact the events team.');
-                    return $this->redirect(['controller' => 'users', 'action' => 'teachers']);
-                }
-                
-            } else {
-                // $this->Flash->error('Please below listed errors.');
-            }
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
         }
+        $school = $this->crossSchoolAccount();
+
+        $this->viewBuilder()->setLayout('home');
+        $this->set('title_for_layout', 'Add Supervisor Details ' . TITLE_FOR_PAGES);
+        $this->set('active_teachers', 'active');
+        $this->set('userDetails', $school);
+
+        global $genderDD, $yesNoDD;
+        $this->set(compact('genderDD', 'yesNoDD'));
+
+        $users = $this->Users->newEmptyEntity();
         $this->set('users', $users);
+        if (!$this->request->is('post')) {
+            return;
+        }
+
+        $input = array_intersect_key((array)$this->request->getData('Users'), array_flip([
+            'title', 'first_name', 'last_name', 'email_address', 'gender', 'is_judge',
+        ]));
+        $data = $this->Users->patchEntity($users, $input);
+        if (!filter_var($data->email_address, FILTER_VALIDATE_EMAIL)) {
+            $this->Flash->error('Enter a valid supervisor email address.');
+            return;
+        }
+        if ($this->Users->exists(['email_address' => $data->email_address, 'school_id' => $school->id])
+            || $this->Admins->exists(['email' => $data->email_address])) {
+            $this->Flash->error('Email address already exists.');
+            return;
+        }
+
+        $data->slug = $this->getSlug($data->first_name . ' ' . time(), 'Users');
+        $data->user_type = 'Teacher_Parent';
+        $data->school_id = $school->id;
+        $data->status = 0;
+        $data->activation_status = 0;
+        $data->created = date('Y-m-d H:i:s');
+        $data->modified = $data->created;
+        if (!$this->Users->save($data)) {
+            $this->Flash->error('Supervisor details could not be saved. Review the form and try again.');
+            return;
+        }
+
+        $this->Flash->success('Supervisor added. Issue a setup code to help them create their password.');
+        return $this->redirect(['action' => 'supervisoraccess', $data->slug]);
     }
-    
+
     public function archiveteacher($teacher_slug=null) {
         
         $this->userLoginCheck();

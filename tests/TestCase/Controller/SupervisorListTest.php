@@ -31,13 +31,17 @@ final class SupervisorListTest extends TestCase
         $this->get('/users/teachers');
         $this->assertResponseOk();
         $xpath = $this->responseXPath();
+        $bulkSetup = $xpath->query("//details[contains(concat(' ', normalize-space(@class), ' '), ' supervisor-accordion ')][summary/span[normalize-space(.)='Set up supervisor logins in bulk']]");
+        $this->assertCount(1, $bulkSetup);
+        $this->assertFalse($bulkSetup->item(0)->hasAttribute('open'));
+        $this->assertCount(1, $xpath->query(".//form[contains(@action, '/users/bulksupervisoraccess')]", $bulkSetup->item(0)));
         $groups = ['Active' => 1, 'Archive' => 2, 'Inactive' => 0];
 
         foreach ($groups as $label => $status) {
             $nodes = $xpath->query("//details[contains(concat(' ', normalize-space(@class), ' '), ' supervisor-accordion ')][summary/span[1][normalize-space(.)='$label']]");
             $this->assertCount(1, $nodes);
             $group = $nodes->item(0);
-            $this->assertFalse($group->hasAttribute('open'));
+            $this->assertSame($label === 'Active', $group->hasAttribute('open'));
             $total = (int)$connection->execute(
                 "SELECT COUNT(*) FROM users WHERE school_id = ? AND user_type = 'Teacher_Parent' AND status = ?",
                 [(int)$schoolId, $status]
@@ -54,8 +58,13 @@ final class SupervisorListTest extends TestCase
         $this->get('/users/teachers?active%5Bpage%5D=2&section=active');
         $this->assertResponseOk();
         $xpath = $this->responseXPath();
-        $this->assertCount(0, $xpath->query('//details[contains(concat(" ", normalize-space(@class), " "), " supervisor-accordion ")][@open]'));
+        $this->assertCount(1, $xpath->query('//details[contains(concat(" ", normalize-space(@class), " "), " supervisor-accordion ")][@open][summary/span[1][normalize-space(.)="Active"]]'));
         $this->assertResponseContains('Page 2 of');
+
+        $this->configRequest(['headers' => ['X-Requested-With' => 'XMLHttpRequest']]);
+        $this->get('/users/teachers');
+        $this->assertResponseOk();
+        $this->assertCount(1, $this->responseXPath()->query('//details[contains(concat(" ", normalize-space(@class), " "), " supervisor-accordion ")][@open][summary/span[1][normalize-space(.)="Active"]]'));
     }
 
     private function responseXPath(): DOMXPath

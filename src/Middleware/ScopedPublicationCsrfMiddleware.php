@@ -41,6 +41,16 @@ final class ScopedPublicationCsrfMiddleware implements MiddlewareInterface
         $controller = strtolower((string)($params['controller'] ?? ''));
         $action = strtolower((string)($params['action'] ?? ''));
         $prefix = strtolower((string)($params['prefix'] ?? ''));
+        if ($prefix === '' && $controller === 'heartevents') {
+            return true;
+        }
+        if ($prefix === 'admin' && $controller === 'conventionregistrations'
+            && in_array($action, ['heartevents', 'removedocument', 'downloadheartdocument'], true)) {
+            return true;
+        }
+        if ($prefix === 'admin' && $controller === 'users' && in_array($action, ['add', 'edit', 'index', 'hssp', 'saveaccounttypes', 'csvimport'], true)) {
+            return true;
+        }
         if ($prefix === '' && $controller === 'scripture' && in_array($action, ['index', 'submit'], true)) {
             return true;
         }
@@ -51,8 +61,9 @@ final class ScopedPublicationCsrfMiddleware implements MiddlewareInterface
             return true;
         }
         if ($prefix === '' && $controller === 'conventionregistrations' && in_array($action, [
+            'permissionsformschools', 'permissionsformadult', 'permissionsformhssp',
             'evaluationdownloads', 'prepareevaluationdownload', 'completeevaluationdownload',
-            'judgepricestructure', 'judgesregisterconvention', 'addstudent', 'students', 'unassignsupervisors', 'studentevents', 'managestudentevents', 'reviewstudentevents', 'editstudentevent', 'removestudentevent', 'addstudentevent',
+            'judgepricestructure', 'judgesregisterconvention', 'addstudent', 'students', 'teachers', 'savesupervisorpayments', 'unassignsupervisors', 'studentevents', 'managestudentevents', 'reviewstudentevents', 'editstudentevent', 'removestudentevent', 'addstudentevent',
         ], true)) {
             return true;
         }
@@ -61,6 +72,7 @@ final class ScopedPublicationCsrfMiddleware implements MiddlewareInterface
         }
         if ($prefix === '' && $controller === 'users' && in_array($action, [
             'notifications', 'notificationaction', 'acceptsupervisoragreement', 'crossschoolrequests', 'cancelcrossschoolrequest', 'editprofile', 'editteacher', 'changepassword',
+            'supervisorsetup', 'supervisoraccess', 'bulksupervisoraccess', 'teachers', 'addteacher',
             'forgotpassword', 'resetpassword', 'students', 'archivestudents', 'login', 'studentsetup', 'studentaccess', 'bulkstudentaccess', 'addstudent', 'editstudent', 'openstudentportal', 'returntoschool',
         ], true)) {
             return true;
@@ -69,7 +81,7 @@ final class ScopedPublicationCsrfMiddleware implements MiddlewareInterface
             return false;
         }
         if ($controller === 'admins') {
-            return in_array($action, ['errorlogs', 'deleteerrorlogs'], true);
+            return in_array($action, ['errorlogs', 'deleteerrorlogs', 'permissionforms', 'deletepermissionform'], true);
         }
         if ($controller === 'transactions') {
             return in_array($action, ['index', 'cancelrequest', 'deleteconfirmed', 'viewdetails', 'invoice', 'invoicepdf'], true);
