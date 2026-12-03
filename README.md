@@ -1,4 +1,4 @@
-# CakePHP Application Skeleton
+# Accelerate Convention Portal
 
 [![Build Status](https://img.shields.io/travis/cakephp/app/master.svg?style=flat-square)](https://travis-ci.org/cakephp/app)
 [![License](https://img.shields.io/packagist/l/cakephp/app.svg?style=flat-square)](https://packagist.org/packages/cakephp/app)
@@ -7,6 +7,327 @@ A legacy convention portal currently being migrated to CakePHP 5 for PHP 8.5
 deployment.
 
 The framework source code can be found here: [cakephp/cakephp](https://github.com/cakephp/cakephp).
+
+## Screenshot tour
+
+Explore the portal through **51 screenshots** covering School/HSSP accounts,
+students, supervisors, judges, and administration. Expand a section to see more;
+click any image to view it at full size.
+
+These are real local interface captures from **3 December 2026**, with names,
+contact details, and account identifiers replaced by fictional demonstration
+labels before capture. No registrations, assignments, permission submissions,
+setup codes, or invoices were created or changed for this tour.
+
+Available controls depend on the signed-in role, account classification, selected
+convention, and registration dates. School and HSSP accounts both use the
+**School** sign-in option. New attendee registration is closed for the convention
+shown; the tour includes its existing registrations and supervisor-assignment
+controls without reopening registration.
+
+- [Sign-in and account setup](#sign-in-and-account-setup)
+- [School/HSSP workspace](#schoolhssp-workspace)
+- [Student and supervisor management](#student-and-supervisor-management)
+- [Convention registration and assignments](#convention-registration-and-assignments)
+- [Judges and judging panels](#judges-and-judging-panels)
+- [Permission forms](#permission-forms)
+- [Payments and invoices](#payments-and-invoices)
+- [Checklists, submissions, and reports](#checklists-submissions-and-reports)
+- [Administration](#administration)
+
+### Sign-in and account setup
+
+**School/HSSP sign-in** - choose the account type and enter the account's email
+address and password.
+
+![School and HSSP sign-in screen](docs/screenshots/login-school-hssp.png)
+
+<details>
+<summary>Student, supervisor, and judge sign-in; password setup (5 screenshots)</summary>
+
+**Student sign-in** - students use their Student ID and password.
+
+![Student sign-in with Student ID and password](docs/screenshots/login-student.png)
+
+**Supervisor sign-in** - supervisors can use an email address or Supervisor ID.
+
+![Supervisor sign-in with email or Supervisor ID](docs/screenshots/login-supervisor.png)
+
+**Judge sign-in** - a dedicated account-type choice for judges.
+
+![Judge sign-in screen](docs/screenshots/login-judge.png)
+
+**Student password setup** - create a password using a school-issued setup code.
+
+![Student password setup screen](docs/screenshots/student-password-setup.png)
+
+**Supervisor password setup** - create or reset a password using a setup code.
+
+![Supervisor password setup screen](docs/screenshots/supervisor-password-setup.png)
+
+</details>
+
+### School/HSSP workspace
+
+**Dashboard** - the shared portal shell, selected convention, navigation, and
+welcome area.
+
+![School and HSSP dashboard with sidebar navigation](docs/screenshots/school-hssp-dashboard.png)
+
+<details>
+<summary>Quick Access and convention registrations (2 screenshots)</summary>
+
+**Quick Access** - expand the dashboard accordion to reach frequently used tools.
+
+![Expanded dashboard Quick Access shortcuts](docs/screenshots/dashboard-quick-access.png)
+
+**Convention registrations** - review the account's convention registrations.
+
+![School and HSSP convention registrations list](docs/screenshots/convention-registrations.png)
+
+</details>
+
+### Student and supervisor management
+
+<details>
+<summary>Global lists, adding people, and bulk login setup (6 screenshots)</summary>
+
+**Global Students List** - manage the school's student accounts separately from
+their attendance at a particular convention.
+
+![Global Students List with active accounts and account actions](docs/screenshots/school-students.png)
+
+**Add a student** - enter the student's name, birth year, and gender.
+
+![Add Student Info form](docs/screenshots/add-student.png)
+
+**Bulk student login setup** - review the entry point for issuing individual
+single-use setup codes to eligible students.
+
+![Expanded bulk student login setup accordion](docs/screenshots/student-bulk-login-setup.png)
+
+**Global Supervisors List** - manage supervisor details and Active, Archive, and
+Inactive groups.
+
+![Global Supervisors List with the active group expanded](docs/screenshots/school-supervisors.png)
+
+**Add a supervisor** - record contact details, gender, and judge eligibility.
+
+![Add Supervisor Info form](docs/screenshots/add-supervisor.png)
+
+**Bulk supervisor login setup** - begin the review workflow for eligible
+supervisors without passwords.
+
+![Expanded bulk supervisor login setup accordion](docs/screenshots/supervisor-bulk-login-setup.png)
+
+</details>
+
+### Convention registration and assignments
+
+<details>
+<summary>Registered supervisors, student assignments, events, and groups (5 screenshots)</summary>
+
+**Supervisor registration** - see attending supervisors and track whether their
+fees have been paid to the school.
+
+![Registered supervisors with Paid to school checkboxes](docs/screenshots/supervisor-registration.png)
+
+**Student-to-supervisor assignments** - review registered students, choose their
+supervisors, and access the confirmed bulk-unassignment controls.
+
+![Student Registration with supervisor assignment dropdowns](docs/screenshots/student-supervisor-assignments.png)
+
+**Student Event Registration** - view event counts, school-review status, and
+the Manage Events action for each student.
+
+![Student Event Registration list with event counts and approval status](docs/screenshots/student-event-registration.png)
+
+**Event choices** - review the student's event-registration form and event
+selection controls.
+
+![Student event choices form with anonymized student details](docs/screenshots/student-event-choices.png)
+
+**Student Grouping** - check group sizes, ungrouped students, and readiness to
+manage each group event.
+
+![Student Grouping overview with event entry requirements](docs/screenshots/student-grouping.png)
+
+</details>
+
+### Judges and judging panels
+
+<details>
+<summary>Judge accounts, registrations, and event-panel assignments (5 screenshots)</summary>
+
+**Manage Judges** - the administrator's judge-account directory.
+
+![Administrator judge directory with verification status](docs/screenshots/admin-judges.png)
+
+**Convention judge registrations** - review judges registered for the selected
+convention.
+
+![Administrator convention judge registrations](docs/screenshots/admin-convention-judges.png)
+
+**Judges Registered** - the school-facing view of its registered judges.
+
+![School-facing registered judges list](docs/screenshots/registered-judges.png)
+
+**Judging Panel Assignments** - check event coverage and the available judge pool.
+
+![Judging panel assignment overview and coverage metrics](docs/screenshots/judge-assignments.png)
+
+**Event panels** - expand an event category to review preferred judges and
+choose the judging panel. No assignments were saved for this capture.
+
+![Expanded judging event category with panel selection controls](docs/screenshots/judge-event-panels.png)
+
+</details>
+
+### Permission forms
+
+<details>
+<summary>School, HSSP, adult, popup, and administrator views (6 screenshots)</summary>
+
+**Permission Forms** - account-specific form cards and copies of previous
+submissions. This example shows an HSSP account.
+
+![HSSP permission form cards and submitted copies](docs/screenshots/permission-forms.png)
+
+**In-page form popup** - complete the form without leaving the Permission Forms
+page.
+
+![HSSP permission form open in the in-page dialog](docs/screenshots/permission-form-popup.png)
+
+**Schools form** - participation acknowledgements and school signatory details.
+
+![School participation permission form](docs/screenshots/school-permission-form.png)
+
+**HSSP students form** - attending students are prefilled, acknowledgements start
+unticked, and the parent/guardian signature is prefilled and editable. Address
+and phone are optional.
+
+![HSSP participation form with anonymized students and guardian signature](docs/screenshots/hssp-permission-form.png)
+
+**Adult registration forms** - supervisors and assigned students appear together.
+This capture shows the explicitly labelled read-only administrator review mode.
+
+![Adult registration forms in read-only administrator review mode](docs/screenshots/adult-registration-form.png)
+
+**Administrator submission inbox** - grouped school submissions with individual
+PDF preview and deletion actions.
+
+![Administrator permission form inbox with PDF cards and actions](docs/screenshots/admin-permission-inbox.png)
+
+</details>
+
+### Payments and invoices
+
+<details>
+<summary>Pricing, school payments, transactions, and invoice bank entry (6 screenshots)</summary>
+
+**Price Structure** - review the selected registration price. This example's
+structure is locked because student payments have already been made.
+
+![Convention registration price structure](docs/screenshots/convention-prices.png)
+
+**Payment Summary** - compare school payment tracking with the charges to be
+invoiced.
+
+![Payment Summary with supervisor payment tracking and invoice breakdown](docs/screenshots/payment-summary.png)
+
+**Payment Transactions** - the school account's transaction history.
+
+![School payment transaction history](docs/screenshots/payment-transactions.png)
+
+**Manage Transactions** - the administrator's transaction listing.
+
+![Administrator transaction management list](docs/screenshots/admin-transactions.png)
+
+**Invoice review** - check saved billing amounts and enter the receiving bank
+details before confirming generation. The values shown are fictional and the
+confirmation remains unticked.
+
+![Invoice charge review with fictional bank details and unchecked confirmation](docs/screenshots/invoice-review.png)
+
+**Persistent bank labels** - Bank name, Account name, BSB, and Account number
+remain visible while typing.
+
+![Invoice bank fields with all four labels visible](docs/screenshots/invoice-bank-details.png)
+
+</details>
+
+### Checklists, submissions, and reports
+
+<details>
+<summary>Registration progress, Events of the Heart, and student reports (4 screenshots)</summary>
+
+**Registration Checklist** - see overall submission progress and each student's
+checklist card.
+
+![Registration Checklist with anonymized student progress cards](docs/screenshots/registration-checklist.png)
+
+**Events of the Heart** - the entry point for the selected convention's heart
+event submissions; this example has no entries.
+
+![Events of the Heart submissions page in its empty state](docs/screenshots/events-of-the-heart.png)
+
+**Student Performance Reports** - find a student and open a report preview.
+
+![Student Performance Reports listing](docs/screenshots/student-reports.png)
+
+**Report preview** - convention participation totals, a performance chart, and
+history. Unreleased placements are explicitly excluded.
+
+![Anonymized student performance report with chart and convention history](docs/screenshots/student-performance-report.png)
+
+</details>
+
+### Administration
+
+<details>
+<summary>Dashboard, School/HSSP classification, CSV import, and convention rosters (10 screenshots)</summary>
+
+**Admin Dashboard** - selected-convention metrics and management shortcuts.
+
+![Administrator dashboard with convention metrics](docs/screenshots/admin-dashboard.png)
+
+**Schools List** - search accounts, review account types, and access CSV tools.
+
+![Administrator Schools List with School and HSSP classification controls](docs/screenshots/admin-schools.png)
+
+**HSSP List** - a separate listing for HSSP-classified accounts.
+
+![Administrator HSSP account listing](docs/screenshots/admin-hssp.png)
+
+**Import CSV** - upload account data using the supported CSV workflow.
+
+![Administrator school account CSV import screen](docs/screenshots/admin-school-import.png)
+
+**Manage Students** - review student accounts across schools.
+
+![Administrator student account directory](docs/screenshots/admin-students.png)
+
+**Manage Supervisors** - review supervisor accounts across schools.
+
+![Administrator supervisor account directory](docs/screenshots/admin-supervisors.png)
+
+**Convention schools** - the selected convention's registered schools.
+
+![Administrator convention school registrations](docs/screenshots/admin-convention-schools.png)
+
+**Convention students** - registered students and their schools.
+
+![Administrator convention student roster](docs/screenshots/admin-convention-students.png)
+
+**Convention supervisors** - registered supervisors and their schools.
+
+![Administrator convention supervisor roster](docs/screenshots/admin-convention-supervisors.png)
+
+**Event entries** - inspect the selected convention's event entry counts.
+
+![Administrator convention event entries overview](docs/screenshots/admin-event-entries.png)
+
+</details>
 
 ## Runtime targets
 
