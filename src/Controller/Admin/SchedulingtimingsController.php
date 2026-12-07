@@ -70,6 +70,21 @@ private $scheduleWindowWarningShown = false;
 		}
 	}
 
+	private function startProtectedStage(int $seasonId, bool $restart = false): array
+	{
+		$store = new \App\Scheduling\LiveKnockoutStore(ConnectionManager::get('default'));
+		$lock = $store->acquireSchedulerLock($seasonId);
+		try {
+			$token = $store->startScheduling($seasonId, $this->request->getSession()->read('Scheduling.knockoutToken.'.$seasonId), $restart);
+			$this->request->getSession()->write('Scheduling.knockoutToken.'.$seasonId, $token);
+		} catch (\Throwable $error) {
+			$store->releaseSchedulerLock($lock);
+			throw $error;
+		}
+
+		return [$store, $lock, $token];
+	}
+
 	private function whereCsvContainsEventId($query, string $field, int $eventId)
 	{
 		$value = (string)$eventId;
@@ -163,7 +178,14 @@ private $scheduleWindowWarningShown = false;
     public function startschedulec1($convention_season_slug=null) {
         @set_time_limit(0);
         @ini_set('max_execution_time', '0');
-        
+		$conventionSD = $this->getConventionSeasonBySlug($convention_season_slug);
+		try {
+			[$store, $lock, $token] = $this->startProtectedStage((int)$conventionSD->id, true);
+		} catch (\DomainException $error) {
+			$this->Flash->error($error->getMessage());
+			return $this->redirect(['controller' => 'schedulings', 'action' => 'precheck', $convention_season_slug]);
+		}
+		try {
 		
         $this->set('convention_season_slug', $convention_season_slug);
 		$this->request->getSession()->delete('Scheduling.windowWarningShown');
@@ -172,7 +194,6 @@ private $scheduleWindowWarningShown = false;
         $this->scheduleWindowWarningShown = false;
         $this->clearSchedulingtimings($convention_season_slug);
 		
-		$conventionSD = $this->getConventionSeasonBySlug($convention_season_slug);
 		$gate = new JudgeScheduleGate(ConnectionManager::get('default'));
 		$this->request->getSession()->write('Scheduling.judgeGate.'.$conventionSD->id, $gate->start((int)$conventionSD->id));
 		
@@ -559,6 +580,9 @@ private $scheduleWindowWarningShown = false;
 		
 		//$this->Flash->success($msgSuccess);
 		return $this->redirect(['controller' => 'schedulingtimings', 'action' => 'startschedulec2', $convention_season_slug]);
+		} finally {
+			$store->releaseSchedulerLock($lock);
+		}
 		
     }
 
@@ -663,6 +687,13 @@ private $scheduleWindowWarningShown = false;
 	public function startschedulec2($convention_season_slug=null) {
 		
 		$conventionSD = $this->getConventionSeasonBySlug($convention_season_slug);
+		try {
+			[$store, $lock, $token] = $this->startProtectedStage((int)$conventionSD->id);
+		} catch (\DomainException $error) {
+			$this->Flash->error($error->getMessage());
+			return $this->redirect(['controller' => 'schedulings', 'action' => 'precheck', $convention_season_slug]);
+		}
+		try {
 		$this->judgeScheduleStage((int)$conventionSD->id, 2, false);
 		
 		//$this->prx($conventionSD);
@@ -1052,6 +1083,9 @@ private $scheduleWindowWarningShown = false;
 		$this->judgeScheduleStage((int)$conventionSD->id, 2, true);
 		//$this->Flash->success('Scheduling completed successfully for category 2.');
 		return $this->redirect(['controller' => 'schedulingtimings', 'action' => 'startschedulec3', $convention_season_slug]);
+		} finally {
+			$store->releaseSchedulerLock($lock);
+		}
 		
 	}
 	
@@ -1059,6 +1093,13 @@ private $scheduleWindowWarningShown = false;
 	public function startschedulec3($convention_season_slug=null) {
 		
 		$conventionSD = $this->getConventionSeasonBySlug($convention_season_slug);
+		try {
+			[$store, $lock, $token] = $this->startProtectedStage((int)$conventionSD->id);
+		} catch (\DomainException $error) {
+			$this->Flash->error($error->getMessage());
+			return $this->redirect(['controller' => 'schedulings', 'action' => 'precheck', $convention_season_slug]);
+		}
+		try {
 		$this->judgeScheduleStage((int)$conventionSD->id, 3, false);
 		
 		//$this->prx($conventionSD);
@@ -1455,6 +1496,9 @@ private $scheduleWindowWarningShown = false;
 		$this->judgeScheduleStage((int)$conventionSD->id, 3, true);
 		//$this->Flash->success('Scheduling completed successfully for category 3.');
 		return $this->redirect(['controller' => 'schedulingtimings', 'action' => 'startschedulec4', $convention_season_slug]);
+		} finally {
+			$store->releaseSchedulerLock($lock);
+		}
 		
 	}
 	
@@ -1471,6 +1515,13 @@ private $scheduleWindowWarningShown = false;
 		}
 		
 		$conventionSD = $this->getConventionSeasonBySlug($convention_season_slug);
+		try {
+			[$store, $lock, $token] = $this->startProtectedStage((int)$conventionSD->id);
+		} catch (\DomainException $error) {
+			$this->Flash->error($error->getMessage());
+			return $this->redirect(['controller' => 'schedulings', 'action' => 'precheck', $convention_season_slug]);
+		}
+		try {
 		$this->judgeScheduleStage((int)$conventionSD->id, 4, false);
 
 		/* Category 4 now runs after categories 1-3 in full chain. */
@@ -1684,6 +1735,9 @@ private $scheduleWindowWarningShown = false;
 		$this->judgeScheduleStage((int)$conventionSD->id, 4, true);
 		//$this->Flash->success('Scheduling done for category 4.');
 		return $this->redirect(['controller' => 'schedulingtimings', 'action' => 'fillgroupuserids', $convention_season_slug]);
+		} finally {
+			$store->releaseSchedulerLock($lock);
+		}
 		
 	}
 	
@@ -1691,13 +1745,24 @@ private $scheduleWindowWarningShown = false;
 	{
 		// To get convention season details
 		$conventionSD = $this->getConventionSeasonBySlug($convention_season_slug);
-		
+		try {
+			[$store, $lock, $token] = $this->startProtectedStage((int)$conventionSD->id);
+		} catch (\DomainException $error) {
+			$this->Flash->error($error->getMessage());
+			return $this->redirect(['controller' => 'schedulings', 'action' => 'precheck', $convention_season_slug]);
+		}
+		try {
 		$this->judgeScheduleStage((int)$conventionSD->id, 5, false);
 		$this->fillScheduleGroupMemberIds($conventionSD);
 		$this->judgeScheduleStage((int)$conventionSD->id, 5, true);
+		$store->finishScheduling((int)$conventionSD->id, $token);
+		$this->request->getSession()->delete('Scheduling.knockoutToken.'.$conventionSD->id);
 		
 		// Now check for conflicts
 		return $this->redirect(['controller' => 'schedulingtimings', 'action' => 'listconflicts', $convention_season_slug]);
+		} finally {
+			$store->releaseSchedulerLock($lock);
+		}
 	}
 	
 	

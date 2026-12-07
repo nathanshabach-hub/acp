@@ -82,6 +82,23 @@ final class ScopedPublicationCsrfMiddlewareTest extends TestCase
         );
     }
 
+    public function testMatchResultPostRequiresToken(): void
+    {
+        $request = $this->request('POST', 'savelivematch', 'Conventionregistrations')
+            ->withAttribute('params', ['prefix' => '', 'controller' => 'Conventionregistrations', 'action' => 'savelivematch']);
+        $this->expectException(InvalidCsrfTokenException::class);
+        (new ScopedPublicationCsrfMiddleware())->process($request, new PublicationCsrfTestHandler());
+    }
+
+    public function testMatchResetPostRequiresToken(): void
+    {
+        $this->expectException(InvalidCsrfTokenException::class);
+        (new ScopedPublicationCsrfMiddleware())->process(
+            $this->request('POST', 'deletematchresults', 'Schedulings'),
+            new PublicationCsrfTestHandler(),
+        );
+    }
+
     public function testHostedEnvironmentsUseSeparateCookieNamesAndPaths(): void
     {
         foreach (['demo' => '/acp_demo/', 'live' => '/acp/'] as $environment => $path) {

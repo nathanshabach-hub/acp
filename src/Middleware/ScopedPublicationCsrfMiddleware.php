@@ -51,6 +51,9 @@ final class ScopedPublicationCsrfMiddleware implements MiddlewareInterface
         if ($prefix === 'admin' && $controller === 'users' && in_array($action, ['add', 'edit', 'index', 'hssp', 'saveaccounttypes', 'csvimport'], true)) {
             return true;
         }
+        if ($prefix === 'admin' && $controller === 'schedulings' && in_array($action, ['precheck', 'deletematchresults'], true)) {
+            return true;
+        }
         if ($prefix === '' && $controller === 'scripture' && in_array($action, ['index', 'submit'], true)) {
             return true;
         }
@@ -63,7 +66,7 @@ final class ScopedPublicationCsrfMiddleware implements MiddlewareInterface
         if ($prefix === '' && $controller === 'conventionregistrations' && in_array($action, [
             'permissionsformschools', 'permissionsformadult', 'permissionsformhssp',
             'evaluationdownloads', 'prepareevaluationdownload', 'completeevaluationdownload',
-            'judgepricestructure', 'judgesregisterconvention', 'addstudent', 'students', 'teachers', 'savesupervisorpayments', 'unassignsupervisors', 'studentevents', 'managestudentevents', 'reviewstudentevents', 'editstudentevent', 'removestudentevent', 'addstudentevent',
+            'judgepricestructure', 'judgesregisterconvention', 'judgeevententries', 'savelivematch', 'addstudent', 'students', 'teachers', 'savesupervisorpayments', 'unassignsupervisors', 'studentevents', 'managestudentevents', 'reviewstudentevents', 'editstudentevent', 'removestudentevent', 'addstudentevent',
         ], true)) {
             return true;
         }

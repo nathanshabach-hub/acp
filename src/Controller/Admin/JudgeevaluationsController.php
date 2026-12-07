@@ -36,7 +36,6 @@ class JudgeevaluationsController extends AppController {
 		$this->loadModel('Conventionseasonevents');
 		$this->loadModel('Conventionregistrations');
 		$this->loadModel('Eventsubmissions');
-        $this->loadModel('Crstudentevents');
         $this->loadModel('Users');
 		$this->loadModel('Judgeevaluationmarks');
 		$this->loadModel('Evaluationquestions');
@@ -140,19 +139,15 @@ class JudgeevaluationsController extends AppController {
         $judgeEvaluationsPage = $this->paginate(
             $this->Judgeevaluations->find()
                 ->contain([
-                    'Eventsubmissions',
-                    'Conventions',
-                    'Events',
-                    'Students',
-                    'Schools',
-                    'Judge',
-                    'Judgeevaluationmarks',
+                    'Eventsubmissions.Users', 'Conventions', 'Events', 'Students', 'Schools',
+                    'Judge', 'Judgeevaluationmarks',
                 ])
                 ->where($condition)
-                ->order(['Judgeevaluations.id' => 'DESC']),
+                ->orderBy(['Judgeevaluations.created' => 'DESC', 'Judgeevaluations.id' => 'DESC']),
             ['limit' => 50]
         );
-        $judgeEvaluations = $judgeEvaluationsPage->toList();
+        $this->setLegacyPaging('Judgeevaluations', $judgeEvaluationsPage);
+        $judgeEvaluations = $judgeEvaluationsPage->items()->toList();
         $judgeUserIds = [];
         foreach ($judgeEvaluations as $judgeEvaluation) {
             if (!empty($judgeEvaluation->uploaded_by_user_id)) {
@@ -187,153 +182,29 @@ class JudgeevaluationsController extends AppController {
             }
         }
 
-        $judgeEvaluationRows = [];
+        $combinedTeamIds = [];
+        foreach ($judgeEvaluations as $evaluation) {
+            $teamId = (int)($evaluation->Eventsubmissions->combined_team_id ?? 0);
+            if ($teamId > 0) {
+                $combinedTeamIds[$teamId] = $teamId;
+            }
+        }
+
         $combinedSchoolLabels = [];
-        $groupedEvaluations = [];
-        $groupMemberIdsCache = [];
-        $groupRegistrationIdsCache = [];
-        $groupSchoolNamesByRegistrationCache = [];
-        $neededSchoolUserIds = [];
-        foreach ($judgeEvaluations as $judgeEvaluation) {
-            $event = $judgeEvaluation->Events ?? null;
-            $submission = $judgeEvaluation->Eventsubmissions ?? null;
-            if (!$event || !$submission || (int)($event->group_event_yes_no ?? 0) !== 1) {
-                $judgeEvaluationRows[] = $judgeEvaluation;
-                continue;
-            }
-
-            $groupName = trim((string)($submission->group_name ?? ''));
-            $groupBaseKey = (int)$submission->conventionseason_id.'|'.(int)$submission->convention_id.'|'.(int)$submission->season_id.'|'.(int)$submission->season_year.'|'.(int)$submission->event_id.'|'.$groupName;
-            if (!isset($groupMemberIdsCache[$groupBaseKey])) {
-                $memberIdsForGroup = $this->Crstudentevents->find()
-                    ->select(['student_id'])
-                    ->where([
-                        'Crstudentevents.conventionseason_id' => (int)$submission->conventionseason_id,
-                        'Crstudentevents.convention_id' => (int)$submission->convention_id,
-                        'Crstudentevents.season_id' => (int)$submission->season_id,
-                        'Crstudentevents.season_year' => (int)$submission->season_year,
-                        'Crstudentevents.event_id' => (int)$submission->event_id,
-                        'Crstudentevents.group_name' => $groupName,
-                        'Crstudentevents.student_id >' => 0,
-                    ])
-                    ->all()
-                    ->extract('student_id')
-                    ->map(static function ($studentId) {
-                        return (int)$studentId;
-                    })
-                    ->toList();
-                $groupMemberIdsCache[$groupBaseKey] = $memberIdsForGroup;
-            }
-            if (!isset($groupRegistrationIdsCache[$groupBaseKey])) {
-                $registrationIdsForGroup = $this->Crstudentevents->find()
-                    ->select(['conventionregistration_id'])
-                    ->where([
-                        'Crstudentevents.conventionseason_id' => (int)$submission->conventionseason_id,
-                        'Crstudentevents.convention_id' => (int)$submission->convention_id,
-                        'Crstudentevents.season_id' => (int)$submission->season_id,
-                        'Crstudentevents.season_year' => (int)$submission->season_year,
-                        'Crstudentevents.event_id' => (int)$submission->event_id,
-                        'Crstudentevents.group_name' => $groupName,
-                    ])
-                    ->all()
-                    ->extract('conventionregistration_id')
-                    ->map(static function ($registrationId) {
-                        return (int)$registrationId;
-                    })
-                    ->toList();
-                $groupRegistrationIdsCache[$groupBaseKey] = array_values(array_unique(array_filter($registrationIdsForGroup)));
-            }
-            $memberIds = $groupMemberIdsCache[$groupBaseKey];
-            $memberIds = array_values(array_unique(array_filter($memberIds)));
-            sort($memberIds);
-            $judgeIdentity = 0;
-            if (!empty($judgeEvaluation->uploaded_by_user_id)) {
-                $judgeIdentity = (int)$judgeEvaluation->uploaded_by_user_id;
-            } elseif (!empty($judgeEvaluation->judge_id)) {
-                $judgeIdentity = (int)$judgeEvaluation->judge_id;
-            }
-
-            // Keep one row per judge for the same group event/member set.
-            $groupKey = (int)$judgeEvaluation->event_id.'|'.$groupName.'|'.(!empty($memberIds) ? implode('-', $memberIds) : 'evaluation-'.$judgeEvaluation->id).'|judge-'.$judgeIdentity;
-            if (!isset($groupedEvaluations[$groupKey])) {
-                $groupedEvaluations[$groupKey] = [
-                    'primary' => $judgeEvaluation,
-                    'convention_registration_ids' => $groupRegistrationIdsCache[$groupBaseKey] ?? [],
-                ];
-            }
+        if ($combinedTeamIds) {
+            $connection = $this->Judgeevaluations->getConnection();
+            $placeholders = implode(', ', array_fill(0, count($combinedTeamIds), '?'));
+            $teams = $connection->execute(
+                "SELECT t.id, CONCAT(a.first_name, ' + ', b.first_name) AS school_label
+                 FROM combined_teams t
+                 JOIN users a ON a.id = t.school_low_id
+                 JOIN users b ON b.id = t.school_high_id
+                 WHERE t.status = 1 AND t.id IN ($placeholders)",
+                array_values($combinedTeamIds)
+            )->fetchAll('assoc');
+            $combinedSchoolLabels = array_column($teams, 'school_label', 'id');
         }
 
-        foreach ($groupedEvaluations as $groupedEvaluation) {
-            $primary = $groupedEvaluation['primary'];
-            $judgeEvaluationRows[] = $primary;
-            $submission = $primary->Eventsubmissions;
-            $registrationIds = array_values(array_unique(array_filter(array_map('intval', $groupedEvaluation['convention_registration_ids']))));
-            if (empty($registrationIds)) {
-                continue;
-            }
-            sort($registrationIds);
-            $groupName = (string)($submission->group_name ?? '');
-            $schoolCacheKey = (int)$submission->conventionseason_id.'|'.(int)$submission->convention_id.'|'.(int)$submission->season_id.'|'.(int)$submission->season_year.'|'.(int)$submission->event_id.'|'.$groupName.'|'.implode('-', $registrationIds);
-            if (!isset($groupSchoolNamesByRegistrationCache[$schoolCacheKey])) {
-                $schoolRows = $this->Crstudentevents->find()
-                    ->contain(['Students'])
-                    ->where([
-                        'Crstudentevents.conventionregistration_id IN' => $registrationIds,
-                        'Crstudentevents.conventionseason_id' => (int)$submission->conventionseason_id,
-                        'Crstudentevents.convention_id' => (int)$submission->convention_id,
-                        'Crstudentevents.season_id' => (int)$submission->season_id,
-                        'Crstudentevents.season_year' => (int)$submission->season_year,
-                        'Crstudentevents.event_id' => (int)$submission->event_id,
-                        'Crstudentevents.group_name' => $groupName,
-                        'Crstudentevents.student_id >' => 0,
-                    ])
-                    ->all();
-                $groupSchoolUserIds = [];
-                foreach ($schoolRows as $schoolRow) {
-                    $schoolId = (int)($schoolRow->Students['school_id'] ?? 0);
-                    if ($schoolId > 0) {
-                        $groupSchoolUserIds[] = $schoolId;
-                        $neededSchoolUserIds[$schoolId] = $schoolId;
-                    }
-                }
-                $groupSchoolNamesByRegistrationCache[$schoolCacheKey] = array_values(array_unique($groupSchoolUserIds));
-            }
-        }
-
-        $schoolNamesById = [];
-        if (!empty($neededSchoolUserIds)) {
-            $schoolUsers = $this->Users->find()
-                ->select(['id', 'first_name'])
-                ->where(['Users.id IN' => array_values($neededSchoolUserIds)])
-                ->all();
-            foreach ($schoolUsers as $schoolUser) {
-                $schoolNamesById[(int)$schoolUser->id] = trim((string)$schoolUser->first_name);
-            }
-        }
-
-        foreach ($groupedEvaluations as $groupedEvaluation) {
-            $primary = $groupedEvaluation['primary'];
-            $submission = $primary->Eventsubmissions;
-            $registrationIds = array_values(array_unique(array_filter(array_map('intval', $groupedEvaluation['convention_registration_ids']))));
-            if (empty($registrationIds)) {
-                continue;
-            }
-            sort($registrationIds);
-            $groupName = (string)($submission->group_name ?? '');
-            $schoolCacheKey = (int)$submission->conventionseason_id.'|'.(int)$submission->convention_id.'|'.(int)$submission->season_id.'|'.(int)$submission->season_year.'|'.(int)$submission->event_id.'|'.$groupName.'|'.implode('-', $registrationIds);
-            $schoolUserIds = $groupSchoolNamesByRegistrationCache[$schoolCacheKey] ?? [];
-            $schoolNames = [];
-            foreach ($schoolUserIds as $schoolUserId) {
-                $schoolName = trim((string)($schoolNamesById[(int)$schoolUserId] ?? ''));
-                if ($schoolName !== '') {
-                    $schoolNames[] = $schoolName;
-                }
-            }
-            $schoolNames = array_values(array_unique($schoolNames));
-            if (count($schoolNames) > 1) {
-                $combinedSchoolLabels[(int)$primary->id] = implode(' + ', $schoolNames);
-            }
-        }
         $evaluationQuestionIds = [];
         foreach ($judgeEvaluations as $judgeEvaluation) {
             if (empty($judgeEvaluation->Judgeevaluationmarks)) {
@@ -357,14 +228,13 @@ class JudgeevaluationsController extends AppController {
             }
         }
 
-        $this->set('judgeevaluations', $judgeEvaluationsPage);
-        $this->set('judgeEvaluationRows', $judgeEvaluationRows);
+        $this->set('judgeEvaluationRows', $judgeEvaluations);
         $this->set('combinedSchoolLabels', $combinedSchoolLabels);
         $this->set('judgeUsersById', $judgeUsersById);
         $this->set('evaluationQuestionsById', $evaluationQuestionsById);
         if ($this->request->is("ajax")) {
-            $this->viewBuilder()->setLayout(($this->request->is("ajax")) ? "" : "default");
-            $this->viewBuilder()->setTemplatePath('Element' . DS . 'Admin/Judgeevaluations');
+            $this->viewBuilder()->disableAutoLayout();
+            $this->viewBuilder()->setTemplatePath('element' . DS . 'Admin/Judgeevaluations');
             $this->render('index');
         }
     }

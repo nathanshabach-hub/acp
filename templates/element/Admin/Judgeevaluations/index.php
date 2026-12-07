@@ -29,19 +29,23 @@ $isSquadAdmin = (strtolower((string)$this->request->getSession()->read('admin_us
 $evaluationQuestionsById = isset($evaluationQuestionsById) && is_array($evaluationQuestionsById) ? $evaluationQuestionsById : [];
 ?>
 <div class="admin_loader" id="loaderID"><?php echo $this->Html->image('loader_large_blue.gif');?></div>
-<?php
-$rowsToRender = isset($judgeEvaluationRows) && is_array($judgeEvaluationRows)
-    ? $judgeEvaluationRows
-    : (isset($judgeevaluations) ? $judgeevaluations->toList() : []);
-?>
-<?php if (!empty($rowsToRender)) { ?>
+<?php if (!empty($judgeEvaluationRows)) { ?>
     <div class="panel-body">
         <div class="ersu_message"> <?php echo $this->Flash->render() ?></div>
         <?php echo $this->Form->create(null, ['id'=>'actionFrom', "method" => "Post"]);  ?>
         <section id="no-more-tables" class="lstng-section">
             <div class="topn">
                 <div class="topn_left">Judge Evaluations</div>
+                <div class="topn_right" id="pagingLinks" align="right">
+                    <?php
+                    echo $this->Paginator->counter(['model' => 'Judgeevaluations']);
+                    echo $this->Paginator->prev('« Prev');
+                    echo $this->Paginator->numbers() ?: '<li class="active"><span aria-current="page">1</span></li>';
+                    echo $this->Paginator->next('Next »');
+                    ?>
+                </div>
             </div>   
+            <p>Table search and filters apply to the current page.</p>
 
             <div class="tbl-resp-listing">
                 <table id="judge_eval_table" class="table table-bordered table-striped table-condensed cf judge-evaluations-table">
@@ -67,8 +71,7 @@ $rowsToRender = isset($judgeEvaluationRows) && is_array($judgeEvaluationRows)
                     <tbody>
                         <?php
                         $cntrS = 0;
-                        foreach ($rowsToRender as $datarecord)
-                        {
+                        foreach ($judgeEvaluationRows as $datarecord) {
                             $cntrS++;
                         ?>
                             <tr>
@@ -95,7 +98,11 @@ $rowsToRender = isset($judgeEvaluationRows) && is_array($judgeEvaluationRows)
                                 }
                                 ?>
                                 </td>
-                                <td data-title="School"><?php echo h($combinedSchoolLabels[(int)$datarecord->id] ?? $datarecord->Schools['first_name']); ?></td>
+                                <td data-title="School"><?php echo h(
+                                    $combinedSchoolLabels[(int)($datarecord->Eventsubmissions->combined_team_id ?? 0)]
+                                    ?? $datarecord->Eventsubmissions->Users->first_name
+                                    ?? $datarecord->Schools['first_name'] ?? '-'
+                                ); ?></td>
                                     <td data-title="Judge">
                                     <?php
                                         $judgeName = '-';
@@ -270,7 +277,7 @@ $rowsToRender = isset($judgeEvaluationRows) && is_array($judgeEvaluationRows)
     <div class="admin_no_record">No record found.</div>
 <?php } ?>
 
-<?php foreach ($rowsToRender as $datarecord) { ?>
+<?php foreach ($judgeEvaluationRows as $datarecord) { ?>
     <div id="info<?php echo $datarecord->id; ?>" style="display: none;">
         <div class="nzwh-wrapper">
             <fieldset class="nzwh">
@@ -407,7 +414,8 @@ $(document).ready(function() {
     }
 
     var table = $('#judge_eval_table').DataTable({
-        "bPaginate": true,
+        "bPaginate": false,
+        "info": false,
         "bLengthChange": false,
         "autoWidth": false,
         "scrollX": false,

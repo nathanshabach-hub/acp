@@ -571,6 +571,285 @@ class AdminsController extends AppController {
         $this->set('spaUrl', $spaUrl);
     }
 
+    public function liveschedule() {
+        $this->set('title', ADMIN_TITLE . 'Live Schedule');
+        $this->viewBuilder()->setLayout('admin');
+        $this->set('dashboard', '1');
+        $this->set('refreshSeconds', 5);
+        $this->set('feedUrl', $this->request->getAttribute('base') . '/admin/admins/liveschedulefeed');
+    }
+
+    public function liveschedulefeed() {
+        $this->request->allowMethod(['get']);
+        $seasonId = (int)$this->request->getSession()->read('sess_admin_header_season_id');
+        if ($seasonId <= 0) {
+            return $this->liveScheduleJson(400, ['error' => 'Please select a convention season first.']);
+        }
+
+        $season = $this->Conventionseasons->find()
+            ->where(['Conventionseasons.id' => $seasonId])
+            ->select(['id', 'convention_id', 'season_id', 'season_year'])
+            ->first();
+        if (!$season) {
+            return $this->liveScheduleJson(404, ['error' => 'Selected convention season was not found.']);
+        }
+
+        $seasonScope = [
+            'Conventionseasonroomevents.conventionseasons_id' => $seasonId,
+            'Conventionseasonroomevents.convention_id' => $season->convention_id,
+            'Conventionseasonroomevents.season_id' => $season->season_id,
+            'Conventionseasonroomevents.season_year' => $season->season_year,
+        ];
+        $roomRecords = $this->fetchTable('Conventionseasonroomevents')->find()
+            ->where($seasonScope)
+            ->contain(['Conventionrooms' => function ($query) {
+                return $query->select(['id', 'room_name']);
+            }])
+            ->all();
+        $roomNames = [];
+        foreach ($roomRecords as $roomRecord) {
+            $roomId = (int)$roomRecord->room_id;
+            if ($roomId > 0 && !isset($roomNames[$roomId])) {
+                $roomNames[$roomId] = (string)($roomRecord->Conventionrooms->room_name ?? ('Room ' . $roomId));
+            }
+        }
+
+        $now = new \DateTimeImmutable('now');
+        $fromDate = $now->modify('-1 day')->format('Y-m-d');
+        $timingsQuery = $this->Schedulingtimings->find();
+        $timings = $timingsQuery->select([
+                'id', 'room_id', 'event_id', 'schedule_category', 'match_number', 'round_number',
+                'sch_date_time', 'start_time', 'finish_time', 'group_name', 'group_name_opponent',
+                'user_id', 'user_type', 'user_id_opponent', 'is_bye', 'conventionregistration_id',
+                'winner_key' => 'MatchResult.winner_key',
+                'result_recorded_at' => 'MatchResult.modified',
+                'winner_first_name' => 'MatchWinner.first_name',
+                'winner_last_name' => 'MatchWinner.last_name',
+                'winner_group_name' => $timingsQuery->expr(
+                    "CASE WHEN SUBSTRING_INDEX(MatchResult.winner_key, ':', -1) = '1'
+                     THEN WinnerSlot.group_name ELSE WinnerSlot.group_name_opponent END"
+                ),
+            ])
+            ->leftJoin(['MatchResult' => 'knockout_match_results'], [
+                'MatchResult.schedulingtiming_id = Schedulingtimings.id',
+            ])
+            ->leftJoin(['WinnerSlot' => 'schedulingtimings'], [
+                "WinnerSlot.id = CAST(SUBSTRING_INDEX(MatchResult.winner_key, ':', 1) AS UNSIGNED)",
+                'WinnerSlot.event_id = Schedulingtimings.event_id',
+                'WinnerSlot.conventionseasons_id = Schedulingtimings.conventionseasons_id',
+            ])
+            ->leftJoin(['MatchWinner' => 'users'], [
+                "MatchWinner.id = CASE WHEN SUBSTRING_INDEX(MatchResult.winner_key, ':', -1) = '1'
+                 THEN WinnerSlot.user_id ELSE WinnerSlot.user_id_opponent END",
+            ])
+            ->where([
+                'Schedulingtimings.conventionseasons_id' => $seasonId,
+                'OR' => [
+                    'Schedulingtimings.sch_date_time >=' => $fromDate,
+                    'MatchResult.modified >=' => $now->format('Y-m-d'),
+                ],
+                'Schedulingtimings.sch_date_time IS NOT' => null,
+                'Schedulingtimings.start_time IS NOT' => null,
+                'Schedulingtimings.finish_time IS NOT' => null,
+            ])
+            ->contain([
+                'Events' => function ($query) {
+                    return $query->select(['id', 'event_id_number', 'event_name']);
+                },
+                'Users' => function ($query) {
+                    return $query->select(['id', 'first_name', 'last_name']);
+                },
+                'Opponentuser' => function ($query) {
+                    return $query->select(['id', 'first_name', 'last_name']);
+                },
+                'Conventionrooms' => function ($query) {
+                    return $query->select(['id', 'room_name']);
+                },
+            ])
+            ->orderBy([
+                'Schedulingtimings.sch_date_time' => 'ASC',
+                'Schedulingtimings.start_time' => 'ASC',
+                'Schedulingtimings.id' => 'ASC',
+            ])
+            ->all();
+
+        [$evaluatedStudents, $evaluatedGroups] = $this->liveScheduleEvaluations($seasonId);
+        $today = $now->format('Y-m-d');
+        $panels = [];
+        $recentCompleted = [];
+        foreach ($timings as $timing) {
+            $roomId = (int)$timing->room_id;
+            if ($roomId <= 0) {
+                continue;
+            }
+            if (!isset($roomNames[$roomId])) {
+                $roomNames[$roomId] = (string)($timing->Conventionrooms?->room_name ?? ('Room ' . $roomId));
+            }
+            $date = $timing->sch_date_time instanceof \DateTimeInterface
+                ? $timing->sch_date_time->format('Y-m-d')
+                : substr((string)$timing->sch_date_time, 0, 10);
+            $startTime = $timing->start_time instanceof \DateTimeInterface
+                ? $timing->start_time->format('H:i:s')
+                : (string)$timing->start_time;
+            $finishTime = $timing->finish_time instanceof \DateTimeInterface
+                ? $timing->finish_time->format('H:i:s')
+                : (string)$timing->finish_time;
+            $startAt = new \DateTimeImmutable($date . ' ' . $startTime);
+            $finishAt = new \DateTimeImmutable($date . ' ' . $finishTime);
+            $eventId = (int)$timing->event_id;
+            $isComplete = match ((int)$timing->schedule_category) {
+                1 => isset($evaluatedGroups[$eventId][(int)$timing->conventionregistration_id][$this->liveScheduleGroupName($timing->group_name)]),
+                4 => $timing->user_type === 'Student' && isset($evaluatedStudents[$eventId][(int)$timing->user_id]),
+                2, 3 => !empty($timing->winner_key),
+                default => false,
+            };
+            $resultRecordedAt = (string)$timing->result_recorded_at;
+            $resultRecordedToday = $isComplete && substr($resultRecordedAt, 0, 10) === $today;
+            $hasFinished = $finishAt < $now;
+            if ($hasFinished && (!$isComplete || ($date !== $today && !$resultRecordedToday))) {
+                continue;
+            }
+            $entry = [
+                'id' => (int)$timing->id,
+                'isComplete' => $isComplete,
+                'isCurrent' => !$isComplete && $startAt <= $now && !$hasFinished,
+                'timeRange' => $startAt->format('D j M, h:i A') . ' - ' . $finishAt->format('h:i A'),
+                'event' => trim((string)($timing->Events?->event_name ?? 'Event')) . ' (' . trim((string)($timing->Events?->event_id_number ?? 'N/A')) . ')',
+                'match' => $this->liveScheduleMatchLabel($timing),
+            ];
+            if ($isComplete && !empty($timing->winner_key)) {
+                $winnerParts = array_map(static fn ($part) => trim((string)$part), [
+                    $timing->winner_first_name, $timing->winner_last_name, $timing->winner_group_name,
+                ]);
+                $entry['winner'] = implode(' ', array_filter($winnerParts, static fn ($part) => $part !== ''));
+            }
+            if ($hasFinished || $resultRecordedToday) {
+                $completedAt = $resultRecordedToday ? $resultRecordedAt : $finishAt->format('Y-m-d H:i:s');
+                if (!isset($recentCompleted[$roomId]) || $completedAt >= $recentCompleted[$roomId]['completedAt']) {
+                    $recentCompleted[$roomId] = ['entry' => $entry, 'completedAt' => $completedAt];
+                }
+            }
+            if (!$hasFinished && count($panels[$roomId] ?? []) < 6) {
+                $panels[$roomId][] = $entry;
+            }
+        }
+
+        ksort($roomNames);
+        $rooms = [];
+        foreach ($roomNames as $roomId => $roomName) {
+            $entries = $panels[$roomId] ?? [];
+            if (isset($recentCompleted[$roomId])) {
+                $completed = $recentCompleted[$roomId]['entry'];
+                if (!in_array($completed['id'], array_column($entries, 'id'), true)) {
+                    array_unshift($entries, $completed);
+                    $entries = array_slice($entries, 0, 6);
+                }
+            }
+            $rooms[] = [
+                'roomId' => $roomId,
+                'roomName' => $roomName,
+                'entries' => $entries,
+            ];
+        }
+
+        return $this->liveScheduleJson(200, [
+            'season' => 'Season ' . (int)$season->season_year,
+            'generatedAt' => $now->format(\DateTimeInterface::ATOM),
+            'rooms' => $rooms,
+        ]);
+    }
+
+    private function liveScheduleEvaluations(int $seasonId): array {
+        $evaluations = $this->Judgeevaluations->find()
+            ->select([
+                'event_id' => 'Eventsubmissions.event_id',
+                'registration_id' => 'Eventsubmissions.conventionregistration_id',
+                'student_id' => 'Eventsubmissions.student_id',
+                'group_name' => 'Eventsubmissions.group_name',
+            ])
+            ->innerJoinWith('Eventsubmissions')
+            ->where([
+                'Judgeevaluations.conventionseason_id' => $seasonId,
+                'Eventsubmissions.conventionseason_id' => $seasonId,
+                'Judgeevaluations.total_marks_obtained IS NOT' => null,
+                'COALESCE(Judgeevaluations.did_not_attend, 0) = 0',
+                'COALESCE(Judgeevaluations.withdraw_yes_no, 0) = 0',
+            ])
+            ->distinct()
+            ->enableHydration(false)
+            ->all();
+
+        $students = [];
+        $groups = [];
+        foreach ($evaluations as $evaluation) {
+            $eventId = (int)$evaluation['event_id'];
+            $studentId = (int)$evaluation['student_id'];
+            if ($studentId > 0) {
+                $students[$eventId][$studentId] = true;
+            } else {
+                $groups[$eventId][(int)$evaluation['registration_id']][$this->liveScheduleGroupName($evaluation['group_name'])] = true;
+            }
+        }
+
+        if ($groups) {
+            $connection = $this->Judgeevaluations->getConnection();
+            if ((new \App\Service\CombinedTeams($connection))->available()) {
+                $teams = $connection->execute(
+                    'SELECT event_id, group_name, source_registration_id, partner_registration_id
+                     FROM combined_teams WHERE conventionseason_id = ? AND status = 1',
+                    [$seasonId]
+                )->fetchAll('assoc');
+                foreach ($teams as $team) {
+                    $eventId = (int)$team['event_id'];
+                    $groupName = $this->liveScheduleGroupName($team['group_name']);
+                    $sourceId = (int)$team['source_registration_id'];
+                    $partnerId = (int)$team['partner_registration_id'];
+                    if (isset($groups[$eventId][$sourceId][$groupName]) || isset($groups[$eventId][$partnerId][$groupName])) {
+                        $groups[$eventId][$sourceId][$groupName] = true;
+                        $groups[$eventId][$partnerId][$groupName] = true;
+                    }
+                }
+            }
+        }
+
+        return [$students, $groups];
+    }
+
+    private function liveScheduleGroupName(?string $name): string {
+        $name = mb_strtolower(trim((string)$name));
+        return $name === 'ungrouped' ? '' : $name;
+    }
+
+    private function liveScheduleMatchLabel(object $timing): string {
+        $category = (int)($timing->schedule_category ?? 0);
+        if ($category === 1) {
+            $groupName = trim((string)($timing->group_name ?? ''));
+            return $groupName !== '' ? ('Group ' . $groupName) : 'Open Performance';
+        }
+        if ($category === 2 || $category === 3) {
+            $left = trim((string)($timing->Users?->first_name ?? ''));
+            $right = trim((string)($timing->Opponentuser?->first_name ?? ''));
+            $prefix = 'Round ' . (int)($timing->round_number ?? 0) . ' Match ' . (int)($timing->match_number ?? 0);
+            if ((int)($timing->is_bye ?? 0) === 1) {
+                return $prefix . ': ' . $left . ' (BYE)';
+            }
+            if ($left !== '' && $right !== '') {
+                return $prefix . ': ' . $left . ' vs ' . $right;
+            }
+            return $prefix;
+        }
+        $name = trim((string)($timing->Users?->first_name ?? ''));
+        return $name !== '' ? $name : 'Scheduled item';
+    }
+
+    private function liveScheduleJson(int $status, array $payload) {
+        return $this->getResponse()
+            ->withStatus($status)
+            ->withType('application/json')
+            ->withHeader('Cache-Control', 'private, no-store')
+            ->withStringBody(json_encode($payload, JSON_THROW_ON_ERROR));
+    }
+
     public function unscheduledevents() {
         $this->set('title', ADMIN_TITLE . 'Unscheduled Events');
         $this->viewBuilder()->setLayout('admin');

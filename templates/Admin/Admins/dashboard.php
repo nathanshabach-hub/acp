@@ -220,6 +220,7 @@
                     <?php echo $this->Html->link('More info <i class="fa fa-arrow-circle-right"></i>', ['controller' => 'admins', 'action' => 'stageprogramautomation'], [ 'escape' => false, 'title' => 'Stage Program Automation', 'class' => 'small-box-footer']); ?>
                 </div>
             </div>
+            <?= $this->element('Admin/Admins/live_schedule_card') ?>
 
             <div class="col-lg-3 col-xs-6">
                 <div class="small-box bg-black">
@@ -450,6 +451,7 @@
                     <?php echo $this->Html->link('More info <i class="fa fa-arrow-circle-right"></i>', ['controller' => 'admins', 'action' => 'stageprogramautomation'], [ 'escape' => false, 'title' => 'Stage Program Automation', 'class' => 'small-box-footer']); ?>
                 </div>
             </div>
+            <?= $this->element('Admin/Admins/live_schedule_card') ?>
 
             <div class="col-lg-3 col-xs-6">
                 <div class="small-box bg-red">
@@ -548,6 +550,7 @@
                     <?php echo $this->Html->link('More info <i class="fa fa-arrow-circle-right"></i>', ['controller' => 'admins', 'action' => 'stageprogramautomation'], [ 'escape' => false, 'title' => 'Stage Program Automation', 'class' => 'small-box-footer']); ?>
                 </div>
             </div>
+            <?= $this->element('Admin/Admins/live_schedule_card') ?>
 
             <div class="col-lg-3 col-xs-6">
                 <div class="small-box bg-teal">

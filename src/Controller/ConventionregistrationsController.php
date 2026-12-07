@@ -3445,7 +3445,10 @@ class ConventionregistrationsController extends AppController {
 	
 	public function judgeevententries($conv_reg_slug=null,$event_slug=null) {
 
-        $this->userLoginCheck();
+        $login = $this->userLoginCheck();
+		if ($login !== true) {
+			return $login;
+		}
         $this->multiLoginCheck(['Teacher_Parent','Judge']);
 		
         $this->set("title_for_layout", "Event Entries" . TITLE_FOR_PAGES);
@@ -3478,6 +3481,9 @@ class ConventionregistrationsController extends AppController {
 		//$this->prx($userDetails);
 		
 		$conventionRegD = $this->Conventionregistrations->find()->where(['Conventionregistrations.slug' => $conv_reg_slug])->contain(['Conventions'])->first();
+		if (!$conventionRegD) {
+			throw new \Cake\Http\Exception\NotFoundException('Judge registration not found.');
+		}
 		//$this->prx($conventionRegD);
 		$this->set('conventionRegD', $conventionRegD);
 		if($conventionRegD->status == 2)
@@ -3494,6 +3500,10 @@ class ConventionregistrationsController extends AppController {
 		
 		
 		$eventD = $this->Events->find()->where(['Events.slug' => $event_slug])->first();
+		if (!$eventD) {
+			throw new \Cake\Http\Exception\NotFoundException('Event not found.');
+		}
+		$this->assertLiveMatchAccess($conventionRegD, $eventD, (int)$user_id);
 		$this->set('eventD', $eventD);
 		$this->set('isBibleBowlOpenScoreEvent', $this->isBibleBowlOpenScoreEvent($eventD));
 		$this->set('isAutoAwardEvent', $this->isAutoAwardEvent($eventD));
@@ -3506,6 +3516,56 @@ class ConventionregistrationsController extends AppController {
 			'Conventionseasonevents.event_id' => $eventD->id,
 		])->first();
 		$this->set('isEventJudgingClosed', $conventionSeasonEvent && (int)$conventionSeasonEvent->judging_ends === 1);
+		$liveMatches = [];
+		$liveResults = [];
+		$liveLabels = [];
+		$liveRooms = [];
+		$liveBracketError = null;
+		$liveLayout = [];
+		if ((string)$eventD->event_kind_id === 'Elimination') {
+			$this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
+			$store = new \App\Scheduling\LiveKnockoutStore($this->Conventionregistrations->getConnection());
+			try {
+				$draw = $store->load((int)$conventionRegD->conventionseason_id, (int)$eventD->id);
+				$store->entrantStudents((int)$conventionRegD->conventionseason_id, (int)$eventD->id, $draw['matches']);
+				$liveMatches = $draw['matches'];
+				$liveResults = $draw['results'];
+				$liveLayout = \App\Scheduling\KnockoutBracketLayout::build($liveMatches);
+				$userIds = [];
+				$roomIds = [];
+				foreach ($liveMatches as $match) {
+					foreach ($match['sides'] as $side) {
+						if ($side) {
+							$userIds[] = (int)$side['user_id'];
+						}
+					}
+					$roomIds[] = (int)($match['row']['room_id'] ?? 0);
+				}
+				$names = [];
+				if (array_filter($userIds)) {
+					foreach ($this->Users->find()->where(['Users.id IN' => array_values(array_unique(array_filter($userIds)))])->all() as $person) {
+						$names[(int)$person->id] = trim((string)$person->first_name.' '.(string)$person->last_name);
+					}
+				}
+				foreach ($liveMatches as $match) {
+					foreach ($match['sides'] as $side) {
+						if ($side) {
+							$name = $names[(int)$side['user_id']] ?? 'Unknown participant';
+							$liveLabels[$side['key']] = $name.($side['group_name'] !== '' ? ' - '.$side['group_name'] : '');
+						}
+					}
+				}
+				if (array_filter($roomIds)) {
+					foreach ($this->fetchTable('Conventionrooms')->find()->where(['Conventionrooms.id IN' => array_values(array_unique(array_filter($roomIds)))])->all() as $room) {
+						$liveRooms[(int)$room->id] = (string)$room->room_name;
+					}
+				}
+			} catch (\DomainException $error) {
+				$liveBracketError = $error->getMessage();
+				$this->log('Live knockout draw blocked for season '.(int)$conventionRegD->conventionseason_id.', event '.(int)$eventD->id.': '.$error->getMessage(), 'warning');
+			}
+		}
+		$this->set(compact('liveMatches', 'liveResults', 'liveLabels', 'liveRooms', 'liveBracketError', 'liveLayout'));
 
 		$eventIdNumberRaw = (string)$eventD->event_id_number;
 		$eventIdNumberPadded = str_pad($eventIdNumberRaw, 3, "0", STR_PAD_LEFT);
@@ -3683,6 +3743,85 @@ class ConventionregistrationsController extends AppController {
 		//$this->prx($convBackBtn);
 		$this->set('convBackBtn',$convBackBtn);
     }
+
+	private function assertLiveMatchAccess($registration, $event, int $userId): void
+	{
+		if (
+			(int)$registration->status !== 1
+			|| !in_array((int)$registration->user_id, $this->getRelatedJudgeUserIds($userId), true)
+			|| !in_array((int)$event->id, $this->getMergedJudgeEventIdsForRegistration($registration), true)
+			|| !$this->Conventionseasonevents->exists([
+				'conventionseasons_id' => (int)$registration->conventionseason_id,
+				'event_id' => (int)$event->id,
+				'convention_id' => (int)$registration->convention_id,
+				'season_id' => (int)$registration->season_id,
+				'season_year' => (int)$registration->season_year,
+			])
+		) {
+			throw new \Cake\Http\Exception\ForbiddenException('You are not assigned to judge this event.');
+		}
+	}
+
+	public function savelivematch($conv_reg_slug = null, $event_slug = null)
+	{
+		$login = $this->userLoginCheck();
+		if ($login !== true) {
+			return $login;
+		}
+		$this->multiLoginCheck(['Teacher_Parent', 'Judge']);
+		$this->request->allowMethod(['post']);
+		$userId = (int)$this->request->getSession()->read('user_id');
+		$registration = $this->Conventionregistrations->find()->where(['slug' => $conv_reg_slug])->first();
+		$event = $this->Events->find()->where(['slug' => $event_slug])->first();
+		if (!$registration || !$event || (string)$event->event_kind_id !== 'Elimination') {
+			throw new \Cake\Http\Exception\NotFoundException('Elimination event not found.');
+		}
+		$this->assertLiveMatchAccess($registration, $event, $userId);
+		$action = (string)$this->request->getData('result_action');
+		if (!in_array($action, ['save', 'clear'], true)) {
+			throw new \Cake\Http\Exception\BadRequestException('Invalid match result action.');
+		}
+		$matchId = filter_var($this->request->getData('match_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+		$expected = $this->request->getData('expected_result');
+		$winner = $this->request->getData('winner');
+		if (!$matchId || !is_string($expected) || ($action === 'save' && !is_string($winner))) {
+			throw new \Cake\Http\Exception\BadRequestException('Invalid match result.');
+		}
+		$db = $this->Conventionregistrations->getConnection();
+		$store = new \App\Scheduling\LiveKnockoutStore($db);
+		try {
+			$store->saveResult(
+				(int)$registration->conventionseason_id,
+				(int)$event->id,
+				(int)$matchId,
+				$action === 'clear' ? null : $winner,
+				$expected,
+				$userId,
+				function () use ($db, $registration, $event, $userId): void {
+					$currentRegistration = $this->Conventionregistrations->find()->where(['id' => (int)$registration->id])->first();
+					if (!$currentRegistration || !$this->Users->exists(['id' => $userId, 'status' => 1, 'activation_status' => 1])) {
+						throw new \Cake\Http\Exception\ForbiddenException('Your judge access is no longer active.');
+					}
+					$this->assertLiveMatchAccess($currentRegistration, $event, $userId);
+					$seasonEvents = $db->execute(
+						'SELECT judging_ends FROM conventionseasonevents WHERE conventionseasons_id=? AND event_id=? AND convention_id=? AND season_id=? AND season_year=? FOR UPDATE',
+						[(int)$registration->conventionseason_id, (int)$event->id, (int)$registration->convention_id, (int)$registration->season_id, (int)$registration->season_year]
+					)->fetchAll('assoc');
+					if (!$seasonEvents || array_filter($seasonEvents, static fn ($row) => (int)$row['judging_ends'] === 1)) {
+						throw new \DomainException('Judging is closed for this event.');
+					}
+				},
+				function (array $before, array $after) use ($registration, $event, $userId, $matchId): void {
+					(new \App\Scheduling\KnockoutPlacementEvaluations($this->Eventsubmissions, $this->Judgeevaluations))
+						->record((int)$registration->conventionseason_id, (int)$event->id, $userId, (int)$matchId, $before, $after);
+				}
+			);
+			$this->Flash->success($action === 'clear' ? 'Match result cleared.' : 'Match winner saved.');
+		} catch (\DomainException $error) {
+			$this->Flash->error($error->getMessage());
+		}
+		return $this->redirect(['action' => 'judgeevententries', $conv_reg_slug, $event_slug]);
+	}
 
 	private function dedupeJudgeEventSubmissionRows(array $rows): array {
 		$bestByKey = [];

@@ -21,6 +21,7 @@ use Cake\Utility\Text;
 use App\Utility\LegacyEmail as Email;
 use Cake\Controller\Component\FlashComponent;
 use Cake\Datasource\ConnectionManager;
+use Cake\Datasource\Paging\PaginatedInterface;
 
 
 /**
@@ -52,6 +53,19 @@ class AppController extends Controller{
 	public $Schedulings = null;
 	public $Conventionrooms = null;
 	public $Schedulingeventtweaks = null;
+
+	protected function setLegacyPaging(string $model, PaginatedInterface $results): void
+	{
+		$paging = (array)$this->getRequest()->getAttribute('paging', []);
+		$paging[$model] = [
+			'page' => $results->currentPage(),
+			'current' => $results->count(),
+			'count' => $results->totalCount(),
+			'prevPage' => $results->hasPrevPage(),
+			'nextPage' => $results->hasNextPage(),
+		] + $results->pagingParams();
+		$this->setRequest($this->getRequest()->withAttribute('paging', $paging));
+	}
 
     
 	public function initialize(): void{
@@ -1537,8 +1551,16 @@ class AppController extends Controller{
 			$conventionSD = $this->Conventionseasons->find()->where(['Conventionseasons.slug' => $convention_season_slug])->contain(["Conventions"])->first();
 			//$this->prx($conventionSD);
 			
-			(new \App\Scheduling\JudgeScheduleGate($this->Conventionseasons->getConnection()))->clear((int)$conventionSD->id);
-			$this->Schedulingtimings->deleteAll(["conventionseasons_id" => $conventionSD->id, "convention_id" => $conventionSD->convention_id, "season_id" => $conventionSD->season_id, "season_year" => $conventionSD->season_year]);
+			$db = $this->Conventionseasons->getConnection();
+			$db->transactional(function () use ($db, $conventionSD): void {
+				$store = new \App\Scheduling\LiveKnockoutStore($db);
+				if ($store->lockSeason((int)$conventionSD->id) === null) {
+					throw new \DomainException('Start a protected schedule run before clearing timings.');
+				}
+				$store->assertNoResults((int)$conventionSD->id);
+				(new \App\Scheduling\JudgeScheduleGate($db))->clear((int)$conventionSD->id);
+				$this->Schedulingtimings->deleteAll(["conventionseasons_id" => $conventionSD->id, "convention_id" => $conventionSD->convention_id, "season_id" => $conventionSD->season_id, "season_year" => $conventionSD->season_year]);
+			});
 		}
 		
 		return true;

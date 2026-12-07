@@ -1143,7 +1143,11 @@ class UsersController extends AppController {
 
     public function myschedule() {
 
-        $this->userLoginCheck();
+        $login = $this->userLoginCheck();
+        if ($login !== true) {
+            return $login;
+        }
+        $this->setResponse($this->getResponse()->withHeader('Cache-Control', 'private, no-store, max-age=0'));
         $this->multiLoginCheck(['Student']);
 
         $this->viewBuilder()->setLayout('home');
@@ -1170,6 +1174,7 @@ class UsersController extends AppController {
             }
 
             $scheduleLookup = [];
+            $knockoutEventIds = [];
 
             $scheduleBaseConditions = [
                 'OR' => [
@@ -1192,7 +1197,11 @@ class UsersController extends AppController {
                 ->all();
 
             foreach ($directSchedules as $scheduleRow) {
-                $scheduleLookup[(int)$scheduleRow->id] = $scheduleRow;
+                if (in_array((int)$scheduleRow->schedule_category, [2, 3], true)) {
+                    $knockoutEventIds[(int)$scheduleRow->event_id] = true;
+                } else {
+                    $scheduleLookup[(int)$scheduleRow->id] = $scheduleRow;
+                }
             }
 
             if ($conventionReg) {
@@ -1209,6 +1218,7 @@ class UsersController extends AppController {
                     ->all();
 
                 foreach ($studentGroups as $studentGroup) {
+                    $knockoutEventIds[(int)$studentGroup->event_id] = true;
                     $groupSchedules = $this->Schedulingtimings->find()
                         ->where([
                             'Schedulingtimings.conventionseasons_id' => $conventionReg->conventionseason_id,
@@ -1216,63 +1226,48 @@ class UsersController extends AppController {
                             'Schedulingtimings.season_id' => $conventionReg->season_id,
                             'Schedulingtimings.season_year' => $conventionReg->season_year,
                             'OR' => [
-                                ['Schedulingtimings.user_id' => $schoolId],
-                                ['Schedulingtimings.user_id_opponent' => $schoolId],
+                                ['Schedulingtimings.user_id' => $schoolId, 'Schedulingtimings.group_name' => $studentGroup->group_name],
+                                ['Schedulingtimings.user_id_opponent' => $schoolId, 'Schedulingtimings.group_name_opponent' => $studentGroup->group_name],
                             ],
                             'Schedulingtimings.event_id' => $studentGroup->event_id,
                             'Schedulingtimings.event_id_number' => $studentGroup->event_id_number,
-                            'Schedulingtimings.group_name' => $studentGroup->group_name,
                         ])
                         ->contain(['Events', 'Conventionrooms'])
                         ->order(['Schedulingtimings.sch_date_time' => 'ASC'])
                         ->all();
 
                     foreach ($groupSchedules as $groupSchedule) {
-                        $scheduleLookup[(int)$groupSchedule->id] = $groupSchedule;
+                        if (!in_array((int)$groupSchedule->schedule_category, [2, 3], true)) {
+                            $scheduleLookup[(int)$groupSchedule->id] = $groupSchedule;
+                        }
                     }
                 }
 
-                $projectedRendered = [];
-                $baseScheduleRows = array_values($scheduleLookup);
-                usort($baseScheduleRows, function ($a, $b) {
-                    return strtotime((string)$a->sch_date_time) <=> strtotime((string)$b->sch_date_time);
-                });
-
-                foreach ($baseScheduleRows as $scheduleRow) {
-                    if (
-                        ((int)($scheduleRow->schedule_category ?? 0) === 2 || (int)($scheduleRow->schedule_category ?? 0) === 3)
-                        && (int)($scheduleRow->round_number ?? 0) === 1
-                    ) {
-                        $nextBaseId = (int)$scheduleRow->id;
-                        for ($projStep = 1; $projStep <= 2; $projStep++) {
-                            $nextMatch = $this->Schedulingtimings->find()
-                                ->where([
-                                    'Schedulingtimings.conventionseasons_id' => $conventionReg->conventionseason_id,
-                                    'Schedulingtimings.convention_id' => $conventionReg->convention_id,
-                                    'Schedulingtimings.season_id' => $conventionReg->season_id,
-                                    'Schedulingtimings.season_year' => $conventionReg->season_year,
-                                    'OR' => [
-                                        ['Schedulingtimings.schtimeautoid1' => $nextBaseId],
-                                        ['Schedulingtimings.schtimeautoid2' => $nextBaseId],
-                                    ]
-                                ])
-                                ->contain(['Events', 'Conventionrooms'])
-                                ->order(['Schedulingtimings.round_number' => 'ASC', 'Schedulingtimings.match_number' => 'ASC', 'Schedulingtimings.id' => 'ASC'])
-                                ->first();
-
-                            if (!$nextMatch) {
-                                break;
-                            }
-
-                            if (isset($projectedRendered[(int)$nextMatch->id])) {
-                                $nextBaseId = (int)$nextMatch->id;
-                                continue;
-                            }
-
-                            $projectedRendered[(int)$nextMatch->id] = 1;
-                            $scheduleLookup[(int)$nextMatch->id] = $nextMatch;
-                            $nextBaseId = (int)$nextMatch->id;
-                        }
+                $store = new \App\Scheduling\LiveKnockoutStore($this->Users->getConnection());
+                $confirmedMatchIds = [];
+                $drawErrors = false;
+                foreach (array_keys($knockoutEventIds) as $eventId) {
+                    try {
+                        $draw = $store->load((int)$conventionReg->conventionseason_id, (int)$eventId);
+                        $entrantStudents = $store->entrantStudents((int)$conventionReg->conventionseason_id, (int)$eventId, $draw['matches']);
+                        $confirmedMatchIds = array_merge(
+                            $confirmedMatchIds,
+                            \App\Scheduling\LiveKnockoutBracket::confirmedMatchesForStudent($draw['matches'], $entrantStudents, $userId)
+                        );
+                    } catch (\DomainException $error) {
+                        $drawErrors = true;
+                        $this->log('Live knockout draw blocked for season '.(int)$conventionReg->conventionseason_id.', event '.(int)$eventId.': '.$error->getMessage(), 'warning');
+                    }
+                }
+                if ($drawErrors) {
+                    $this->Flash->warning('Some match schedules need administrator review and cannot be displayed yet.');
+                }
+                if ($confirmedMatchIds) {
+                    foreach ($this->Schedulingtimings->find()
+                        ->where(['Schedulingtimings.id IN' => array_values(array_unique($confirmedMatchIds))])
+                        ->contain(['Events', 'Conventionrooms'])
+                        ->all() as $matchRow) {
+                        $scheduleLookup[(int)$matchRow->id] = $matchRow;
                     }
                 }
             }

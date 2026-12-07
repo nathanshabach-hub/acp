@@ -41,6 +41,16 @@ $schedulingD = $schedulingD ?? (object)[
                 <h3 class="box-title">Pre-check Overview</h3>
             </div>
             <div class="ersu_message"> <?php echo $this->Flash->render() ?> </div>
+			<?php if (!empty($liveMatchResultCount)) { ?>
+				<div class="alert alert-warning">
+					<?php echo h($liveMatchResultCount); ?> live match result(s) are recorded. Scheduling cannot be rerun until these results are cleared.
+					<?php if (!empty($canResetLiveMatchResults)) { ?>
+						<?php echo $this->Form->create(null, ['url' => ['action' => 'deletematchresults', $convention_season_slug], 'onsubmit' => "return confirm('Permanently clear ALL live match winners for this convention season? This also removes evaluations submitted by the bracket and resets student advancement.');"]); ?>
+						<button class="btn btn-danger btn-sm" type="submit">Clear all live match results</button>
+						<?php echo $this->Form->end(); ?>
+					<?php } ?>
+				</div>
+			<?php } ?>
 			
 			
 			

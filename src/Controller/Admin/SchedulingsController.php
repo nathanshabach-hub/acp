@@ -257,6 +257,15 @@ class SchedulingsController extends AppController {
         $this->set('convention_season_slug', $convention_season_slug);
 		
 		$conventionSD = $this->Conventionseasons->find()->where(['Conventionseasons.slug' => $convention_season_slug])->first();
+		if (!$conventionSD) {
+			throw new \Cake\Http\Exception\NotFoundException('Convention season not found.');
+		}
+		$resultCount = (int)$this->Schedulings->getConnection()->execute(
+			'SELECT COUNT(*) FROM knockout_match_results r INNER JOIN schedulingtimings t ON t.id=r.schedulingtiming_id WHERE t.conventionseasons_id=?',
+			[(int)$conventionSD->id]
+		)->fetchColumn(0);
+		$this->set('liveMatchResultCount', $resultCount);
+		$this->set('canResetLiveMatchResults', strtolower((string)$this->request->getSession()->read('admin_username')) !== 'squad');
 		//$this->prx($conventionSD);
 		
 		$this->set('conventionSD', $conventionSD);
@@ -314,6 +323,26 @@ class SchedulingsController extends AppController {
 		$this->set('schedulings', $schedulingD);
 		
     }
+
+	public function deletematchresults($convention_season_slug = null)
+	{
+		$this->request->allowMethod(['post']);
+		if (strtolower((string)$this->request->getSession()->read('admin_username')) === 'squad') {
+			throw new \Cake\Http\Exception\ForbiddenException('You cannot reset match results.');
+		}
+		$season = $this->Conventionseasons->find()->where(['slug' => $convention_season_slug])->first();
+		if (!$season) {
+			throw new \Cake\Http\Exception\NotFoundException('Convention season not found.');
+		}
+		try {
+			$count = (new \App\Scheduling\LiveKnockoutStore($this->Schedulings->getConnection()))->clearSeasonResults((int)$season->id);
+			$this->log('Administrator '.(int)$this->request->getSession()->read('admin_id').' reset '.$count.' live match results for season '.(int)$season->id, 'warning');
+			$this->Flash->success($count.' live match result(s) were cleared. The scheduled matches remain in place.');
+		} catch (\DomainException $error) {
+			$this->Flash->error($error->getMessage());
+		}
+		return $this->redirect(['action' => 'precheck', $convention_season_slug]);
+	}
 	
 	public function precheckevents($convention_season_slug=null) {
 		
@@ -818,10 +847,25 @@ class SchedulingsController extends AppController {
 				return;
 			}
 
+			$store = new \App\Scheduling\LiveKnockoutStore($this->Schedulings->getConnection());
+			try {
+				$lock = $store->acquireSchedulerLock((int)$conventionSD->id);
+			} catch (\DomainException $error) {
+				$this->Flash->error($error->getMessage());
+				return;
+			}
+			try {
+				try {
+					$token = $store->startScheduling((int)$conventionSD->id, null, true);
+				} catch (\DomainException $error) {
+					$this->Flash->error($error->getMessage());
+					return;
+				}
 			$saveOk = false;
 			try {
 				$saveOk = $this->Schedulings->updateAll($safeUpdatePayload, ['id' => $schedulings->id]);
 			} catch (\Throwable $exception) {
+				$store->finishScheduling((int)$conventionSD->id, $token);
 				$this->log('Wizard save failed for convention season '.$convention_season_slug.': '.$exception->getMessage(), 'error');
 				$this->Flash->error('Could not save scheduling wizard settings. Please verify database schema/times and try again.');
 				return;
@@ -855,7 +899,11 @@ class SchedulingsController extends AppController {
 				return $this->redirect(['controller' => 'schedulings', 'action' => 'precheck', $convention_season_slug]);
 			}
 
+			$store->finishScheduling((int)$conventionSD->id, $token);
 			$this->Flash->error('Could not save scheduling wizard settings. Please try again and check file permissions/database connection.');
+			} finally {
+				$store->releaseSchedulerLock($lock);
+			}
         }
         $this->set('schedulings', $schedulings);
 		

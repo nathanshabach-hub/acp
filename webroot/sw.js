@@ -137,10 +137,13 @@ async function refreshStylesheet(req) {
 async function handleNavigate(req) {
   try {
     const networkResponse = await fetch(req);
-    if (!/no-store/i.test(networkResponse.headers.get('Cache-Control') || '') &&
-        CACHEABLE_ROUTES.some(re => re.test(new URL(req.url).pathname))) {
+    if (CACHEABLE_ROUTES.some(re => re.test(new URL(req.url).pathname))) {
       const cache = await caches.open(DATA_CACHE);
-      cache.put(req, networkResponse.clone());
+      if (/no-store/i.test(networkResponse.headers.get('Cache-Control') || '')) {
+        await cache.delete(req);
+      } else {
+        await cache.put(req, networkResponse.clone());
+      }
     }
     return networkResponse;
   } catch (_) {
