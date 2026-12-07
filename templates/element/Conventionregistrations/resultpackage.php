@@ -119,7 +119,7 @@ $events = (new ResultPackageService(TableRegistry::getTableLocator()))->events(
                                                             <td data-title="Position"><?php echo h($ovpos['position']); ?></td>
                                                             <td data-title="Student / Group">
                                                                 <?php echo h($ovpos['showName']); ?>
-                                                                <?php if ($ovpos['commandPerformance']) { echo '<br><span class="student_cp">This is event was nominated for a Command Performance.</span>'; } ?>
+                                                                <?php if ($ovpos['commandPerformance']) { echo '<br><span class="student_cp">This event was nominated for a Command Performance.</span>'; } ?>
                                                             </td>
                                                             <td data-title="School"><?php echo h($ovpos['showSchoolName']); ?></td>
                                                             <td data-title="Print Certificate">
