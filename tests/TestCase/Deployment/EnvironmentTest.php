@@ -112,6 +112,28 @@ final class EnvironmentTest extends TestCase
         $this->assertSame('synthetic-provider-key', $config['Groq']['apiKey']);
     }
 
+    public function testErrorLogEmailRequiresValidAddressingWhenEnabled(): void
+    {
+        $settings = $this->settings();
+        $settings['errorLogEmail'] = [
+            'enabled' => true,
+            'to' => 'developer@example.invalid',
+            'from' => 'sender@example.invalid',
+        ];
+        $validated = Environment::validate('demo', $settings, dirname(__DIR__, 4));
+        $config = Environment::apply(
+            ['App' => [], 'Datasources' => ['default' => []], 'Cache' => [], 'Log' => ['error_email' => [
+                'className' => 'App\\Log\\Engine\\ErrorEmailLog', 'enabled' => false, 'to' => null, 'from' => null,
+            ]]],
+            $validated,
+        );
+        $this->assertSame([
+            'enabled' => true, 'to' => 'developer@example.invalid', 'from' => 'sender@example.invalid',
+        ], $config['ErrorLogEmail']);
+        $this->assertSame(true, $config['Log']['error_email']['enabled']);
+        $this->assertSame('developer@example.invalid', $config['Log']['error_email']['to']);
+    }
+
     public function testGroqOptInRequiresValidProtectedCredentials(): void
     {
         foreach ([null, [], ['apiKey' => ''], ['apiKey' => ' '], ['apiKey' => []], ['apiKey' => 'synthetic', 'url' => 'https://example.invalid']] as $groq) {
@@ -135,6 +157,10 @@ final class EnvironmentTest extends TestCase
             ['testRecipient', 'not-an-email'], ['sender', 'not-an-email'],
             ['smtp', ['host' => '', 'port' => 0, 'username' => '', 'password' => '']],
             ['paypalSandboxEmail', 'not-an-email'],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'not-an-email', 'from' => 'sender@example.invalid']],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'developer@example.invalid', 'from' => 'bad']],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'developer@example.invalid', 'from' => ['bad']]],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'developer@example.invalid', 'extra' => 'x']],
             ['commands', ['migrations']], ['environment', 'live'],
             ['publicUrl', 'https://convention.accelerateministries.com.au/acp'],
             ['securitySalt', 'REPLACE'], ['storageRoot', dirname(__DIR__, 4)],

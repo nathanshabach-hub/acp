@@ -27,10 +27,19 @@ final class DemoSmtpTransport extends SmtpTransport
             throw new RuntimeException('A valid Demo test-mail sender is required.');
         }
 
+        $from = $message->getFrom();
+        $displayName = null;
+        if ($from && is_array($from)) {
+            $first = reset($from);
+            if (is_string($first) && trim($first) !== '') {
+                $displayName = $first;
+            }
+        }
+
         $message->setTo($recipient)
             ->setCc([])
             ->setBcc([])
-            ->setFrom($sender)
+            ->setFrom($displayName ? [$sender => $displayName] : $sender)
             ->setReplyTo($recipient)
             ->setReturnPath($recipient);
     }

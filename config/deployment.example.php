@@ -30,6 +30,12 @@ return [
     'integrations' => [],
     // Optional AI reporting: set integrations to ['groq'] and supply the key privately.
     'groq' => ['apiKey' => ''],
+    // Optional immediate error-log emails.
+    'errorLogEmail' => [
+        'enabled' => false,
+        'to' => 'REPLACE_WITH_DEVELOPER_EMAIL',
+        'from' => 'REPLACE_WITH_SENDER_ADDRESS',
+    ],
     'commands' => [],
     // Optional direct delivery for self-service password resets only.
     // Configure in the protected server file after confirming recipients.
