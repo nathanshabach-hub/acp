@@ -28,6 +28,8 @@ return [
     'payments' => 'sandbox',
     'paypalSandboxEmail' => 'REPLACE_WITH_PAYPAL_SANDBOX_MERCHANT_EMAIL',
     'integrations' => [],
+    // Optional AI reporting: set integrations to ['groq'] and supply the key privately.
+    'groq' => ['apiKey' => ''],
     'commands' => [],
     // Optional direct delivery for self-service password resets only.
     // Configure in the protected server file after confirming recipients.

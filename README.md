@@ -8,6 +8,46 @@ deployment.
 
 The framework source code can be found here: [cakephp/cakephp](https://github.com/cakephp/cakephp).
 
+## Admin statistics assistant
+
+The admin dashboard accepts typed, read-only questions for the selected convention
+season, for example:
+
+- How many 1st places?
+- Show 2nd places by school.
+- Break down 3rd places by event.
+- How many students per school?
+- Show pending payments by school.
+- Show submissions without evaluations by event.
+- Show unplaced schedules by event.
+
+Locally, configure `Groq.apiKey` in the private, ignored application configuration;
+never commit API keys. Hosted deployments ignore that file: explicitly enable
+`groq` and supply `groq.apiKey` in the protected configuration identified by
+`ACP_CONFIG_FILE`, following the [deployment instructions](docs/deployment-preparation.md#optional-groq-dashboard-reporting).
+Demo allows only this optional Groq integration; other external integrations
+remain blocked. The assistant uses Groq's `openai/gpt-oss-20b` model.
+
+Only question words from a fixed public vocabulary are sent to Groq. Names,
+specific dates and unrecognized words are rejected locally. Groq chooses a
+validated report plan, not SQL; database records, school names and report results
+stay on the application server. This is a bounded reporting assistant, not
+arbitrary search or an action agent: it cannot edit records or report personal
+details, money balances, date ranges or arbitrary filters.
+
+Placements count result entries (one team entry, separate tied entries), not
+individual award recipients, and exclude accepted guideline breaches. Evaluation
+status means at least one evaluation versus none, not completion by every judge.
+Payment reports count transactions. Grouped tables show at most 500 groups with
+an explicit truncation notice; totals include all matching entries.
+
+Requires a signed-in non-squad administrator, a selected season and CSRF
+validation. Requests have a five-second session cooldown.
+
+Run the local regression checks with `php tests/manual/dashboard_assistant.php`.
+They use fake provider responses and temporary database tables, without external
+API calls or modifications to existing records.
+
 ## Screenshot tour
 
 Explore the portal through **51 screenshots** covering School/HSSP accounts,

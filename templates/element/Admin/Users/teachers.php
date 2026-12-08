@@ -1,5 +1,6 @@
 <?php echo $this->Html->script('facebox.js'); ?>
 <?php echo $this->Html->css('facebox.css'); ?>
+<?php $this->Paginator->options(['url' => ['?' => array_merge($this->request->getQueryParams(), ['keyword' => $keyword ?? ''])]]); ?>
 <script type="text/javascript">
     $(document).ready(function ($) {
         $('.close_image').hide();
@@ -25,7 +26,7 @@ $this->Categories = TableRegistry::getTableLocator()->get('Categories');
                     <?php
                     echo $this->Paginator->counter(['model' => 'Users']);
                     echo $this->Paginator->prev('« Prev');
-                    echo $this->Paginator->numbers();
+                    echo $this->Paginator->numbers() ?: '<li class="active"><span aria-current="page">1</span></li>';
                     echo $this->Paginator->next('Next »');
                     ?>
                 </div>

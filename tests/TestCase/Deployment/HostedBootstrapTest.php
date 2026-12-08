@@ -131,6 +131,27 @@ PHP);
         $this->assertNotSame(0, $status);
     }
 
+    public function testHostedGroqOptInLoadsProtectedKeyWithoutConnecting(): void
+    {
+        foreach (['demo', 'live'] as $environment) {
+            $settings = $this->settings($environment);
+            $settings['integrations'] = ['groq'];
+            $settings['groq'] = ['apiKey' => 'synthetic-hosted-key'];
+            [$status, $output, $error] = $this->boot($environment, $settings, <<<'PHP'
+App\Deployment\SafetyPolicy::assertIntegrationAllowed('groq');
+echo json_encode([
+    'protectedKeyLoaded' => Cake\Core\Configure::read('Groq.apiKey') === 'synthetic-hosted-key',
+    'localCredentialsLoaded' => defined('DB_PASSWORD'),
+    'connected' => Cake\Datasource\ConnectionManager::get('default')->getDriver()->isConnected(),
+]);
+PHP);
+            $this->assertSame(0, $status, $error);
+            $this->assertSame([
+                'protectedKeyLoaded' => true, 'localCredentialsLoaded' => false, 'connected' => false,
+            ], json_decode($output, true, 512, JSON_THROW_ON_ERROR));
+        }
+    }
+
     public function testWorldReadableProtectedConfigurationCannotBoot(): void
     {
         $file = $this->directory . '/settings.php';

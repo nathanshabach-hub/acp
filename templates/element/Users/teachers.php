@@ -105,7 +105,7 @@ $groupLabels = ['active' => 'Active', 'archive' => 'Archive', 'inactive' => 'Ina
                                     <?= $this->Html->link(
                                         empty($datarecord->password) ? 'Set up password' : 'Manage password',
                                         ['controller' => 'Users', 'action' => 'supervisoraccess', $datarecord->slug],
-                                        ['class' => 'btn btn-sm btn-outline-primary']
+                                        ['class' => 'btn btn-sm btn-outline-primary supervisor-access-btn']
                                     ) ?>
                                 <?php else: ?>
                                     Unavailable

@@ -141,6 +141,33 @@ final class SupervisorAgreements
         )->fetch('assoc');
     }
 
+    public function schoolHasPending(int $schoolId, int $registrationId): bool
+    {
+        $registration = $this->db->execute(
+            'SELECT id FROM conventionregistrations WHERE id=? AND user_id=? AND status=1',
+            [$registrationId, $schoolId]
+        )->fetch('assoc');
+        if (!$registration) {
+            throw new DomainException('Choose an active convention registration for your own school.');
+        }
+        $supervisors = $this->db->execute(
+            "SELECT DISTINCT supervisor.id FROM conventionregistrations r
+             JOIN conventionregistrationstudents s ON s.conventionregistration_id=r.id AND s.user_id=r.user_id
+                 AND s.convention_id=r.convention_id AND s.season_id=r.season_id AND s.season_year=r.season_year AND s.status=1
+             JOIN users student ON student.id=s.student_id AND student.school_id=r.user_id AND student.user_type='Student'
+             JOIN users supervisor ON supervisor.id=s.teacher_parent_id AND supervisor.school_id=r.user_id AND supervisor.user_type='Teacher_Parent'
+             WHERE r.id=? AND r.user_id=? AND r.status=1",
+            [$registrationId, $schoolId]
+        )->fetchAll('assoc');
+        foreach ($supervisors as $supervisor) {
+            if ($this->pending((int)$supervisor['id'], $registrationId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function accept(int $supervisorId, int $agreementId, string $rosterHash): void
     {
         $this->requireStorage();

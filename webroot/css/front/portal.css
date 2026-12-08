@@ -282,6 +282,7 @@
 .user-portal .supervisor-accordion[open]:not(.portal-accordion-closing) .supervisor-accordion-chevron { transform: rotate(180deg); }
 .user-portal .supervisor-accordion-content { padding: 0 22px 22px; }
 .user-portal .supervisor-accordion-empty { color: var(--portal-muted); margin: 0; }
+.user-portal .supervisor-access-btn:is(:hover, :focus-visible, :active) { color: #fff !important; border-color: var(--portal-teal); background: var(--portal-teal); }
 .user-portal .supervisor-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; background: transparent; }
 .user-portal .supervisor-pagination .btn-outline-primary { color: var(--portal-teal) !important; border-color: var(--portal-teal); background: #fff; }
 .user-portal .supervisor-pagination .btn-outline-primary:is(:hover, :focus-visible, :active) { color: #fff !important; border-color: var(--portal-teal); background: var(--portal-teal); }

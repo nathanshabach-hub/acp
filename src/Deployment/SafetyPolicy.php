@@ -13,7 +13,7 @@ final class SafetyPolicy
     public static function assertIntegrationAllowed(string $integration): void
     {
         $environment = Configure::read('Environment.name', 'local');
-        if ($environment === 'demo' || ($environment !== 'local'
+        if (($environment === 'demo' && $integration !== 'groq') || ($environment !== 'local'
             && !in_array($integration, (array)Configure::read('Integrations.allowed', []), true))) {
             Log::warning('An external integration was blocked by environment policy.');
             throw new ServiceUnavailableException('This integration is disabled in this environment.');

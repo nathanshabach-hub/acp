@@ -225,10 +225,35 @@ final class TimetableLoader
         $pinned = [];
         $eventWindows = [];
         $tweakRooms = [];
-        foreach ($this->db->execute('SELECT * FROM schedulingeventtweaks WHERE conventionseasons_id = ?', [$seasonId])->fetchAll('assoc') as $tweak) {
+        $tweaks = $this->db->execute('SELECT * FROM schedulingeventtweaks WHERE conventionseasons_id = ?', [$seasonId])->fetchAll('assoc');
+        $savedTweakIds = array_fill_keys(array_map(static fn ($tweak) => (int)$tweak['event_id'], $tweaks), true);
+        foreach ($events as $eventId => $event) {
+            if ($event['category'] === 1 && !isset($savedTweakIds[$eventId])) {
+                $defaults = OpenPerformanceDefaults::forEvent($event['number'], (int)($season['season_year'] ?? 0));
+                if ($defaults !== null) {
+                    $tweaks[] = ['event_id' => $eventId] + $defaults;
+                }
+            }
+        }
+        foreach ($tweaks as $tweak) {
             $eventId = (int)$tweak['event_id'];
             $pinnedDate = null;
-            if (!empty($tweak['pinned_day'])) {
+            $isOpenWednesday = isset($events[$eventId]) && $events[$eventId]['category'] === 1
+                && OpenPerformanceDefaults::usesWednesday($events[$eventId]['number'], (int)($season['season_year'] ?? 0), $tweak['pinned_day'] ?? null);
+            if ($isOpenWednesday && !empty($schedulingData['start_date'])) {
+                $anchor = OpenPerformanceDefaults::wednesday(
+                    date('Y-m-d', strtotime((string)$schedulingData['start_date'])),
+                    (int)($schedulingData['number_of_days'] ?? 1)
+                );
+                $pinnedDate = $anchor;
+                $start = self::time($tweak['pinned_start_time'] ?? null);
+                foreach ($dates as $date => $day) {
+                    if ($date >= $anchor && ($start === null || $day['end'] > $start)) {
+                        $pinnedDate = $date;
+                        break;
+                    }
+                }
+            } elseif (!empty($tweak['pinned_day'])) {
                 foreach ($dates as $date => $day) {
                     if ($day['day'] === trim((string)$tweak['pinned_day'])) {
                         $pinnedDate = $date;

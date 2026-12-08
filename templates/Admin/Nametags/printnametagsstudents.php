@@ -40,12 +40,18 @@
             display: flex;
             flex-direction: column;
             justify-content: center;
-            background-image: url('<?php echo h($webroot); ?>img/front/nametag_bg.png');
-            background-size: 90mm 56.2mm;
-            background-repeat: no-repeat;
-            background-position: center;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
+        }
+        .name-card-artwork {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+        .name-card h2,
+        .name-card p {
+            position: relative;
         }
         .name-card h2 {
             font-weight: bold;
@@ -99,6 +105,7 @@ foreach ($pages as $pageNametags) {
         <?php foreach ($filledPage as $datarecord) { ?>
             <?php if ($datarecord) { ?>
                 <div class="name-card">
+                    <img class="name-card-artwork" src="<?php echo h($webroot); ?>img/background-nametag.png" alt="">
                     <?php
                         $studentName = trim((string)($datarecord->student_display_name ?? trim((string)($datarecord->Students['first_name'] ?? '') . ' ' . (string)($datarecord->Students['middle_name'] ?? '') . ' ' . (string)($datarecord->Students['last_name'] ?? ''))));
                         $schoolName = trim((string)($datarecord->school_name ?? ''));

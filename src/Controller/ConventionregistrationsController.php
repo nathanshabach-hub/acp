@@ -4777,6 +4777,7 @@ class ConventionregistrationsController extends AppController {
 		if (!$userDetails || $userDetails->user_type !== 'School' || !$registration) {
 			throw new \Cake\Http\Exception\ForbiddenException('School registration access required.');
 		}
+		$this->set('adultAgreementBlock', $this->adultAgreementBlock((int)$user_id, (int)$registration->id));
 		$this->set('permissionFormSubmissions', array_values(array_filter(
 			$this->permissionFormSubmissionService()->forRegistration((int)$registration->id),
 			static fn(array $submission): bool => (int)$submission['user_id'] === (int)$user_id
@@ -4831,12 +4832,16 @@ class ConventionregistrationsController extends AppController {
 			return $this->redirect(['controller' => 'users', 'action' => 'dashboard']);
 		}
 
+		$formType = (string)$this->request->getData('form_type');
+		if ($formType === 'adult_registration' && ($reason = $this->adultAgreementBlock($userId, $registrationId)) !== null) {
+			$this->Flash->error($reason);
+			return $this->redirect(['action' => 'permissionsforms']);
+		}
 		$uploadedFile = $this->request->getUploadedFile('permission_form');
 		if (!$uploadedFile instanceof \Psr\Http\Message\UploadedFileInterface) {
 			$this->Flash->error('Please select a PDF permission form to submit.');
 			return $this->redirect(['action' => 'permissionsforms']);
 		}
-		$formType = (string)$this->request->getData('form_type');
 		$schoolName = trim((string)($registration->Users->school_name ?? $registration->Users->first_name ?? 'School'));
 		try {
 			(new PermissionFormSubmissions())->submit(
@@ -5017,6 +5022,18 @@ class ConventionregistrationsController extends AppController {
 		return new PermissionFormSubmissions();
 	}
 
+	private function adultAgreementBlock(int $schoolId, int $registrationId): ?string {
+		try {
+			if ((new \App\Service\SupervisorAgreements($this->Users->getConnection()))->schoolHasPending($schoolId, $registrationId)) {
+				return 'All supervisors with students must accept their agreement in their Supervisors Portal Notification to unlock this form.';
+			}
+		} catch (\DomainException $error) {
+			return $error->getMessage();
+		}
+
+		return null;
+	}
+
 	public function permissionsformadult() {
 
 		$login = $this->userLoginCheck();
@@ -5052,6 +5069,11 @@ class ConventionregistrationsController extends AppController {
 			->first();
 		if (!$userDetails || $userDetails->user_type !== 'School' || !$conventionRegD) {
 			throw new \Cake\Http\Exception\ForbiddenException('School registration access required.');
+		}
+		$agreementBlock = $this->adultAgreementBlock((int)$user_id, (int)$conventionRegD->id);
+		if ($agreementBlock !== null) {
+			$this->Flash->error($agreementBlock);
+			return $this->redirect(['action' => 'permissionsforms']);
 		}
 		$this->set('conventionRegD', $conventionRegD);
 		$adultForms = [];
@@ -5186,6 +5208,7 @@ class ConventionregistrationsController extends AppController {
 
 		$arrConvSeasonEvent = [0];
 		$allEventsConvSeason = $this->Conventionseasonevents->find()
+			->select(['event_id'])
 			->where(['Conventionseasonevents.conventionseasons_id' => $conventionRegD->conventionseason_id])
 			->all();
 		foreach ($allEventsConvSeason as $convevent) {
@@ -5210,6 +5233,7 @@ class ConventionregistrationsController extends AppController {
 
 		$arrConvSeasonEvent = [0];
 		$allEventsConvSeason = $this->Conventionseasonevents->find()
+			->select(['event_id'])
 			->where(['Conventionseasonevents.conventionseasons_id' => $conventionRegD->conventionseason_id])
 			->all();
 		foreach ($allEventsConvSeason as $convevent) {
@@ -5234,22 +5258,11 @@ class ConventionregistrationsController extends AppController {
 		$this->set('userDetails', $userDetails);
 		$this->set('conventionRegD', $conventionRegD);
 		
-		//To get list of students for this school who get any position
-		$arrStudentsSchool = array();
-		$studentpositions = $this->Resultpositions->find()->where(["Resultpositions.user_id" => $userDetails->id,"Resultpositions.student_id >" => 0,"Resultpositions.conventionseason_id" => $conventionRegD->conventionseason_id,"Resultpositions.position >" => 0,"Resultpositions.position <=" => 6])->notMatching('Eventsubmissions', static function ($query) {
-			return $query->where(['Eventsubmissions.guideline_breach' => GuidelineBreachPolicy::STATUS_ACCEPTED]);
-		})->order(["Resultpositions.position" => "ASC"])->all();
-		foreach($studentpositions as $stpos)
-		{
-			if(!in_array($stpos->student_id,(array)$arrStudentsSchool))
-			{
-				$arrStudentsSchool[] = $stpos->student_id;
-			}
-		}
-
-		$this->set('arrStudentsSchool', $arrStudentsSchool);
-
-		//$this->prx($arrStudentsSchool);
+		$this->set('studentReports', (new \App\Service\ResultPackageService($this->getTableLocator()))->individuals(
+			(int)$userDetails->id,
+			(int)$conventionRegD->conventionseason_id,
+			(int)$conventionRegD->id
+		));
 
     }
 
@@ -5268,22 +5281,11 @@ class ConventionregistrationsController extends AppController {
 		$this->set('userDetails', $userDetails);
 		$this->set('conventionRegD', $conventionRegD);
 		
-		//To get list of students for this school who get any position
-		$arrStudentsSchool = array();
-		$studentpositions = $this->Resultpositions->find()->where(["Resultpositions.user_id" => $userDetails->id,"Resultpositions.student_id >" => 0,"Resultpositions.conventionseason_id" => $conventionRegD->conventionseason_id,"Resultpositions.position >" => 0,"Resultpositions.position <=" => 6])->notMatching('Eventsubmissions', static function ($query) {
-			return $query->where(['Eventsubmissions.guideline_breach' => GuidelineBreachPolicy::STATUS_ACCEPTED]);
-		})->order(["Resultpositions.position" => "ASC"])->all();
-		foreach($studentpositions as $stpos)
-		{
-			if(!in_array($stpos->student_id,(array)$arrStudentsSchool))
-			{
-				$arrStudentsSchool[] = $stpos->student_id;
-			}
-		}
-		
-		$this->set('arrStudentsSchool', $arrStudentsSchool);
-		
-		//$this->prx($arrStudentsSchool);
+		$this->set('studentReports', (new \App\Service\ResultPackageService($this->getTableLocator()))->individuals(
+			(int)$userDetails->id,
+			(int)$conventionRegD->conventionseason_id,
+			(int)$conventionRegD->id
+		));
 		
 		// to set page break
 		$this->set('page_break','yes');

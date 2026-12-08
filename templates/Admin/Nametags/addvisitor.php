@@ -4,7 +4,7 @@
     });
 
 </script>
-<div class="content-wrapper">
+<div class="content-wrapper admin-form-page admin-nametags-form-page">
     <section class="content-header">
       <h1>
          Add New Visitor
@@ -19,7 +19,7 @@
     <section class="content">
      <div class="box box-info">
             <div class="box-header with-border">
-                <h3 class="box-title">&nbsp;</h3>
+                <h3 class="box-title">Visitor Details</h3>
             </div>
             <div class="ersu_message"> <?php echo $this->Flash->render() ?> </div>
             <?php echo $this->Form->create($visitors, ['id'=>'adminForm', 'type' => 'file']); ?>

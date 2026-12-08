@@ -940,6 +940,32 @@ body {
     padding: 0 20px 20px;
 }
 
+.admin-dashboard .dashboard-group h2 {
+    color: #173a63;
+    font-size: 19px;
+    font-weight: 700;
+    margin: 12px 0 14px;
+}
+
+.admin-dashboard .dashboard-group .row {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.admin-dashboard .dashboard-group .small-box {
+    display: flex;
+    flex-direction: column;
+    height: calc(100% - 18px);
+}
+
+.admin-dashboard .dashboard-group .small-box .inner {
+    flex: 1;
+}
+
+.admin-dashboard .dashboard-group .small-box p {
+    overflow-wrap: anywhere;
+}
+
 .admin-dashboard .small-box {
     --metric-accent: #2c5f89;
     --metric-bg: #eef4fb;
@@ -1370,7 +1396,8 @@ body {
     height: 38px;
 }
 
-.admin-list-page .admin_search .btn {
+.admin-list-page .admin_search .btn,
+.admin-nametags-page .topn .btn {
     border-radius: 10px;
     font-weight: 600;
     padding: 8px 14px;
@@ -1381,7 +1408,8 @@ body {
     border-color: #1f5f8f;
 }
 
-.admin-list-page .admin_search .btn-default {
+.admin-list-page .admin_search .btn-default,
+.admin-nametags-page .topn .nametags-print {
     background: #fff;
     border: 1px solid #c8d6e6;
     color: #35577a;
@@ -1478,6 +1506,21 @@ body {
     border-radius: 7px;
     margin-left: 3px;
     padding: 5px 10px;
+}
+
+.content-wrapper #pagingLinks li.disabled a {
+    display: inline-block;
+    opacity: .6;
+}
+
+.content-wrapper #pagingLinks li.active span {
+    display: inline-block;
+    background: #1c2452;
+    border: 1px solid #0073b7;
+    border-radius: 3px;
+    color: #fff;
+    margin-right: 2px;
+    padding: 2px 9px;
 }
 
 .admin-list-page .admin_no_record {
@@ -3487,35 +3530,35 @@ body {
     }
 }
 
-/* Edit supervisor form page polish */
-.admin-editteacher-page .box-header.with-border {
+/* Supervisor and visitor form page polish */
+:is(.admin-editteacher-page, .admin-nametags-form-page) .box-header.with-border {
     background: linear-gradient(90deg, #f6f9fd 0%, #eef4fb 100%);
     border-bottom: 1px solid #dbe5f0;
     padding: 12px 16px;
 }
 
-.admin-editteacher-page .box-header .box-title {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .box-header .box-title {
     color: #1d3a58;
     font-size: 18px;
     font-weight: 700;
 }
 
-.admin-editteacher-page .box-body {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .box-body {
     padding: 16px 16px 8px;
 }
 
-.admin-editteacher-page .form-horizontal .form-group {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .form-horizontal .form-group {
     border-bottom: 1px solid #edf2f7;
     margin-left: 0;
     margin-right: 0;
     padding: 10px 0;
 }
 
-.admin-editteacher-page .form-horizontal .form-group:last-of-type {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .form-horizontal .form-group:last-of-type {
     border-bottom: 0;
 }
 
-.admin-editteacher-page .form-horizontal .control-label {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .form-horizontal .control-label {
     color: #2e4c69;
     font-size: 13px;
     font-weight: 700;
@@ -3523,7 +3566,7 @@ body {
     text-align: left;
 }
 
-.admin-editteacher-page .form-horizontal .form-control {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .form-horizontal .form-control {
     border: 1px solid #c9d8e8;
     border-radius: 10px;
     box-shadow: none;
@@ -3544,46 +3587,52 @@ body {
     margin-top: 6px;
 }
 
-.admin-editteacher-page .box-footer {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .box-footer {
     background: #f7fbff;
     border-top: 1px solid #dbe5f0;
     margin: 6px 0 0;
     padding: 14px 16px;
 }
 
-.admin-editteacher-page .box-footer .btn {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .box-footer .btn {
     border-radius: 10px;
     font-weight: 600;
     margin-right: 8px;
     padding: 8px 16px;
 }
 
-.admin-editteacher-page .box-footer .btn-info {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .box-footer .btn-info {
     background: #1f5f8f;
     border-color: #1f5f8f;
 }
 
-.admin-editteacher-page .box-footer .btn-default {
+:is(.admin-editteacher-page, .admin-nametags-form-page) .box-footer .btn-default {
     background: #fff;
     border: 1px solid #c8d6e6;
     color: #35577a;
 }
 
 @media (max-width: 991px) {
-    .admin-editteacher-page .box-header.with-border,
-    .admin-editteacher-page .box-body,
-    .admin-editteacher-page .box-footer {
+    :is(.admin-editteacher-page, .admin-nametags-form-page) .box-header.with-border,
+    :is(.admin-editteacher-page, .admin-nametags-form-page) .box-body,
+    :is(.admin-editteacher-page, .admin-nametags-form-page) .box-footer {
         padding-left: 12px;
         padding-right: 12px;
     }
 
-    .admin-editteacher-page .form-horizontal .form-group {
+    :is(.admin-editteacher-page, .admin-nametags-form-page) .form-horizontal .form-group {
         padding: 8px 0;
     }
 
-    .admin-editteacher-page .box-footer .control-label {
+    :is(.admin-editteacher-page, .admin-nametags-form-page) .box-footer .control-label {
         display: none;
     }
+}
+
+.admin-nametags-page .nametags-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 
 /* Manage seasons page specific polish */
@@ -3599,9 +3648,10 @@ body {
     flex: 1 1 560px;
 }
 
-/* Users list pages: schools + supervisors */
+/* Users list pages: schools, supervisors and students */
 .admin-schools-page .admin-users-search,
-.admin-teachers-page .admin-users-search {
+.admin-teachers-page .admin-users-search,
+.admin-students-page .admin-users-search {
     align-items: center;
     display: flex;
     flex-wrap: wrap;
@@ -3610,12 +3660,14 @@ body {
 }
 
 .admin-schools-page .admin-users-search form,
-.admin-teachers-page .admin-users-search form {
+.admin-teachers-page .admin-users-search form,
+.admin-students-page .admin-users-search form {
     flex: 1 1 560px;
 }
 
 .admin-schools-page .add_new_record,
-.admin-teachers-page .add_new_record {
+.admin-teachers-page .add_new_record,
+.admin-students-page .add_new_record {
     float: none;
     margin-left: auto;
     padding-right: 0;
@@ -3625,7 +3677,8 @@ body {
 }
 
 .admin-schools-page .add_new_record .btn,
-.admin-teachers-page .add_new_record .btn {
+.admin-teachers-page .add_new_record .btn,
+.admin-students-page .add_new_record .btn {
     border-radius: 9px;
     font-weight: 600;
     margin: 2px 6px 2px 0;
@@ -3633,7 +3686,8 @@ body {
 }
 
 .admin-schools-page .search_frm,
-.admin-teachers-page .search_frm {
+.admin-teachers-page .search_frm,
+.admin-students-page .search_frm {
     align-items: center;
     background: #f5f9fd;
     border: 1px solid #dce6f1;
@@ -3646,37 +3700,44 @@ body {
 }
 
 .admin-schools-page .search_frm .list_sel,
-.admin-teachers-page .search_frm .list_sel {
+.admin-teachers-page .search_frm .list_sel,
+.admin-students-page .search_frm .list_sel {
     min-width: 220px;
 }
 
 @media (max-width: 991px) {
     .admin-schools-page .admin-users-search,
-    .admin-teachers-page .admin-users-search {
+    .admin-teachers-page .admin-users-search,
+    .admin-students-page .admin-users-search {
         align-items: stretch;
     }
 
     .admin-schools-page .admin-users-search form,
     .admin-teachers-page .admin-users-search form,
+    .admin-students-page .admin-users-search form,
     .admin-schools-page .add_new_record,
-    .admin-teachers-page .add_new_record {
+    .admin-teachers-page .add_new_record,
+    .admin-students-page .add_new_record {
         flex: 1 1 100%;
         margin-left: 0;
     }
 
     .admin-schools-page .add_new_record .btn,
-    .admin-teachers-page .add_new_record .btn {
+    .admin-teachers-page .add_new_record .btn,
+    .admin-students-page .add_new_record .btn {
         width: 100%;
     }
 
     .admin-schools-page .search_frm,
-    .admin-teachers-page .search_frm {
+    .admin-teachers-page .search_frm,
+    .admin-students-page .search_frm {
         margin: 12px;
         padding: 10px;
     }
 
     .admin-schools-page .search_frm .list_sel,
-    .admin-teachers-page .search_frm .list_sel {
+    .admin-teachers-page .search_frm .list_sel,
+    .admin-students-page .search_frm .list_sel {
         min-width: 100%;
     }
 }

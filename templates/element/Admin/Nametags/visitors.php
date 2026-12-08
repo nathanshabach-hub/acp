@@ -11,15 +11,20 @@
 </script>
 
 <div class="admin_loader" id="loaderID"><?php echo $this->Html->image('loader_large_blue.gif');?></div>
-<?php if (!$nametags->isEmpty()) { ?> 
-    <div class="panel-body">
+<div class="panel-body admin-data-panel">
+    <div class="topn admin-data-topn">
+        <div class="topn_left">Visitors Name Tags List</div>
+        <div class="nametags-actions">
+            <?php echo $this->Html->link('<i class="fa fa-plus"></i> Add New Visitor', ['controller'=>'nametags', 'action'=>'addvisitor'], ['escape'=>false, 'class'=>'btn btn-primary']); ?>
+            <?php echo $this->Html->link('<i class="fa fa-print"></i> Print', ['controller'=>'nametags', 'action'=>'printnametagsvisitors'], ['escape'=>false, 'class'=>'btn btn-default nametags-print']); ?>
+        </div>
+    </div>
+    <?php if (!$nametags->isEmpty()) { ?>
         <div class="ersu_message"> <?php echo $this->Flash->render() ?></div>
         <?php echo $this->Form->create(null, ['id'=>'actionFrom', "method" => "Post"]);  ?>
-        <section id="no-more-tables" class="lstng-section">
-                
-
-            <div class="tbl-resp-listing">
-                <table id="name_tags" class="table table-bordered table-striped table-condensed cf">
+        <section id="no-more-tables" class="lstng-section admin-data-section">
+            <div class="tbl-resp-listing admin-data-table-wrap">
+                <table id="name_tags" class="table table-bordered table-striped table-condensed cf admin-data-table">
                     <thead class="cf ajshort">
                         <tr>
                             <th class="sorting_paging">Convention Season</th>
@@ -52,12 +57,12 @@
          
         <?php echo $this->Form->end(); ?>
     
-    </div>
 <?php } else { ?>
     <div id="listingJS" style="display: none;" class="alert alert-success alert-block fade in"></div>
     <div class="admin_no_record">No record found.</div>
 <?php }
 ?>
+</div>
 
 
 

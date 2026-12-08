@@ -14,7 +14,7 @@
   <?php echo $this->Html->css('admin/bootstrap.min.css'); ?>
   <?php echo $this->Html->css('admin/AdminLTE.min.css'); ?>
   <?php echo $this->Html->css('admin/all-skins.min.css'); ?>
-  <?php echo $this->Html->css('admin/admin.css'); ?>
+  <?php echo $this->Html->css('admin/admin.css?v=20261204f'); ?>
   <?php echo $this->Html->script('jquery-2.1.0.min.js'); ?>
   <?php echo $this->Html->script('jquery.validate.js'); ?>
   <?php echo $this->Html->script('app.min.js'); ?>

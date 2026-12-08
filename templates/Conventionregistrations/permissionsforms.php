@@ -47,7 +47,12 @@
 					</div>
 					<p>Complete and submit registration forms for registered supervisors and their assigned students.</p>
 					<div class="cr-permforms-actions">
+						<?php if ($adultAgreementBlock !== null): ?>
+						<button type="button" class="btn btn-outline-primary btn-sm" disabled>Open Fillable Form</button>
+						<p role="status"><?php echo h($adultAgreementBlock); ?></p>
+						<?php else: ?>
 						<?php echo $this->Html->link('<i class="fa fa-file-text"></i> Open Fillable Form', ['controller' => 'conventionregistrations', 'action' => 'permissionsformadult'], ['escape' => false, 'class' => 'btn btn-outline-primary btn-sm js-permform-popup', 'data-title' => 'Adult Registration Form']); ?>
+						<?php endif; ?>
 					</div>
 				</div>
 			</div>
@@ -231,6 +236,10 @@
 	font-weight: 600;
 }
 
+.cr-permforms-card .cr-permforms-actions p {
+	margin-top: 10px;
+}
+
 .cr-permforms-actions .btn.btn-outline-primary {
 	background: #eef5ff;
 	border-color: #2f7fbc;
@@ -243,6 +252,12 @@
 	background: #2f7fbc;
 	border-color: #2f7fbc;
 	color: #ffffff !important;
+}
+
+.cr-permforms-submissions .js-permission-preview:is(:hover, :focus-visible, :active) {
+	background: #1b5785;
+	border-color: #1b5785;
+	color: #fff !important;
 }
 
 @media (max-width: 991px) {

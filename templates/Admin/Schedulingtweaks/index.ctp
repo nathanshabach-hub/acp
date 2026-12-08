@@ -84,11 +84,12 @@
                 <p class="text-muted">
                     Use these controls to restrict or pin events before running scheduling.
                     Changes here take effect the <strong>next time</strong> scheduling is generated.
+                    Clearing an event with a default rule restores that default; edit and save blank fields to remove it.
                 </p>
                 <p>
-                    <strong>A – Pinned Day:</strong> Schedule this event only on the chosen day.<br>
+                    <strong>A – Pinned Day:</strong> Start scheduling this event on the chosen day; it may continue on later days.<br>
                     <strong>B – Pinned Room:</strong> Always assign this event to the chosen room.<br>
-                    <strong>C – Pinned Start Time:</strong> Force this event's block to begin at a set time.<br>
+                    <strong>C – Pinned Start Time:</strong> Start this event no earlier than the chosen time on its starting day.<br>
                     <strong>D – Available Window:</strong> Restrict this event to run only between time A and time B.
                 </p>
 
@@ -212,7 +213,7 @@
                                         }
                                     }
                                     $clearUrl = '';
-                                    if ($tw) {
+                                    if ($tw && empty($tw->is_schedule_default)) {
                                         $clearUrl = $this->Url->build(['controller'=>'schedulingtweaks','action'=>'clear',$convention_season_slug,$ev->id]);
                                     }
                                     ?>
@@ -226,6 +227,9 @@
                                         </td>
                                         <td><?php echo $idx++; ?></td>
                                         <td>
+                                            <?php if (!empty($tw->is_schedule_default)): ?>
+                                                <span class="tweak-rule-chip">Default</span>
+                                            <?php endif; ?>
                                             <strong><?php echo h($ev->event_name); ?></strong><br>
                                             <small class="text-muted"><?php echo h($ev->event_id_number); ?>
                                             &nbsp;|&nbsp; <?php echo h($ev->event_kind_id); ?></small>
@@ -310,7 +314,7 @@
                                 </div>
 
                                 <div class="form-group">
-                                    <label class="tweak-editor-label">C - Fixed Start</label>
+                                    <label class="tweak-editor-label">C - Earliest Start</label>
                                     <?php echo $this->Form->text('pinned_start_time', [
                                         'type'        => 'time',
                                         'class'       => 'form-control input-sm',
@@ -387,7 +391,7 @@
                                     </div>
 
                                     <div class="tweak-bulk-field">
-                                        <label style="font-weight:normal; margin-bottom:5px;"><input type="checkbox" id="bulk_apply_pinned_start_time" name="apply_pinned_start_time" value="1"> Apply C - Fixed Start</label>
+                                        <label style="font-weight:normal; margin-bottom:5px;"><input type="checkbox" id="bulk_apply_pinned_start_time" name="apply_pinned_start_time" value="1"> Apply C - Earliest Start</label>
                                         <?php echo $this->Form->text('pinned_start_time', [
                                             'type'        => 'time',
                                             'class'       => 'form-control input-sm',
@@ -574,7 +578,17 @@
                                 sideEmpty.style.display = 'none';
 
                                 sideEventId.value = eventId;
-                                sidePinnedDay.value = btn.getAttribute('data-pinned-day') || '';
+                                var savedDay = btn.getAttribute('data-pinned-day') || '';
+                                var extraDay = sidePinnedDay.querySelector('option[data-saved-day]');
+                                if (extraDay) extraDay.remove();
+                                if (savedDay && ![].some.call(sidePinnedDay.options, function (option) { return option.value === savedDay; })) {
+                                    extraDay = document.createElement('option');
+                                    extraDay.value = savedDay;
+                                    extraDay.textContent = savedDay + ' (outside convention dates)';
+                                    extraDay.setAttribute('data-saved-day', '1');
+                                    sidePinnedDay.appendChild(extraDay);
+                                }
+                                sidePinnedDay.value = savedDay;
                                 sidePinnedRoomId.value = btn.getAttribute('data-pinned-room-id') || '';
                                 sidePinnedStart.value = btn.getAttribute('data-pinned-start-time') || '';
                                 sideAvailFrom.value = btn.getAttribute('data-available-from') || '';

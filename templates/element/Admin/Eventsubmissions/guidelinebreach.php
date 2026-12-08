@@ -28,8 +28,7 @@ $this->Judgeevaluations = TableRegistry::getTableLocator()->get('Judgeevaluation
 <div class="admin_loader" id="loaderID"><?php echo $this->Html->image('loader_large_blue.gif');?></div>
 <?php if (!$eventsubmissions->isEmpty()) { ?> 
     <?php
-    $paginationParams = $this->Paginator->params();
-    $totalEntries = (int)($paginationParams['count'] ?? count($eventsubmissions));
+    $totalEntries = count($eventsubmissions);
     ?>
     <div class="panel-body">
         <div class="ersu_message"> <?php echo $this->Flash->render() ?></div>

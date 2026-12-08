@@ -97,10 +97,41 @@ final class EnvironmentTest extends TestCase
             Environment::apply($config, ['environment' => 'local']));
     }
 
+    public function testDemoCanExplicitlyEnableGroqUsingOnlyProtectedCredentials(): void
+    {
+        $settings = $this->settings();
+        $settings['integrations'] = ['groq'];
+        $settings['groq'] = ['apiKey' => 'synthetic-provider-key'];
+        $validated = Environment::validate('demo', $settings, dirname(__DIR__, 4));
+        $config = Environment::apply(
+            ['App' => [], 'Datasources' => ['default' => []], 'Cache' => [], 'Log' => [],
+                'Groq' => ['apiKey' => 'must-not-survive']],
+            $validated,
+        );
+        $this->assertSame(['groq'], $config['Integrations']['allowed']);
+        $this->assertSame('synthetic-provider-key', $config['Groq']['apiKey']);
+    }
+
+    public function testGroqOptInRequiresValidProtectedCredentials(): void
+    {
+        foreach ([null, [], ['apiKey' => ''], ['apiKey' => ' '], ['apiKey' => []], ['apiKey' => 'synthetic', 'url' => 'https://example.invalid']] as $groq) {
+            $settings = $this->settings();
+            $settings['integrations'] = ['groq'];
+            $settings['groq'] = $groq;
+            try {
+                Environment::validate('demo', $settings, dirname(__DIR__, 4));
+                $this->fail('Invalid Groq configuration was accepted.');
+            } catch (RuntimeException $exception) {
+                $this->assertStringNotContainsString('synthetic', $exception->getMessage());
+            }
+        }
+    }
+
     public function testDemoRejectsEveryMissingOrUnsafeSafetySetting(): void
     {
         $scenarios = [
             ['emailMode', 'smtp'], ['payments', 'live'], ['integrations', ['recaptcha']],
+            ['integrations', ['groq', 'recaptcha']], ['integrations', ['stage_program']],
             ['testRecipient', 'not-an-email'], ['sender', 'not-an-email'],
             ['smtp', ['host' => '', 'port' => 0, 'username' => '', 'password' => '']],
             ['paypalSandboxEmail', 'not-an-email'],

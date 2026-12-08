@@ -36,6 +36,29 @@ If a scheduling run is interrupted, restart it from the beginning to release
 its protected state. Elimination judge pages require a network connection:
 they are not cached for offline use because match data must be current.
 
+## Scheduling tweak concurrency
+
+The Scheduling Tweaks page requires
+`config/migrations/022_add_scheduling_tweak_concurrency.php` to add its nullable
+`concurrent_students_at_once` column. Back up the database and run the migration
+with the appropriate environment configuration before using the page. Existing
+tweaks retain their values; an unset concurrency override remains null.
+
+## OPEN ensemble scheduling defaults
+
+From convention season year 2026 onward, events 656, 780, 782, 870 and 871
+default to Wednesday from 9:00 AM. Scheduling may continue on later days; if
+Wednesday is outside the convention dates, the first available day after it
+is used. If the convention ends before Wednesday, the entries remain unscheduled.
+Existing saved tweaks override the default. Administrators can edit the rule
+per season, including saving blank day and start fields to remove it. Clearing
+the saved tweak restores the default. Regenerate the schedule to apply changes;
+existing schedules are not changed automatically.
+
+Deploy `src/Scheduling/OpenPerformanceDefaults.php`, the updated scheduling
+timings and tweaks controllers, `src/Scheduling/TimetableLoader.php`, and the
+Scheduling Tweaks templates together. No additional migration is needed.
+
 ## School and HSSP account classification
 
 Administrators can classify accounts as School or HSSP when adding or editing
@@ -127,6 +150,14 @@ school-submitted record, not independent supervisor identity verification or
 approval. Deploy `src/Service/AdultPermissionForm.php`, the updated permission form
 storage service, controller, scoped CSRF middleware, adult form template and
 Permission Forms card template together. No migration is required.
+
+For the selected school registration, the Adult Registration Form is unavailable
+until every supervisor assigned students has accepted their own supervisor
+agreement for that convention. Supervisors without assigned students do not
+block it. The check applies to opening, generated submissions and uploaded adult
+forms; other permission forms are unaffected. Deploy the updated
+`SupervisorAgreements` service, convention registrations controller and
+Permission Forms template together, with migrations 012 and 014 in place.
 
 The admin Permission Forms inbox shows one row per school for the selected
 convention season, with School, Submitted and File columns and the latest submission date
@@ -1490,8 +1521,33 @@ Required hosted keys:
 | `database` | explicit host/name/user/password; name and user contain `demo` | explicit independent connection |
 | `emailMode` | `capture` or `smtp_test` | `smtp` with explicit SMTP credentials |
 | `payments` | `disabled` or `sandbox` | explicitly `disabled` or `live` |
-| `integrations` | empty array | reviewed integration names |
+| `integrations` | empty array by default; optional `['groq']` for AI testing only | reviewed integration names |
 | `commands` | empty by default | explicit approved Cake command names |
+
+### Optional Groq dashboard reporting
+
+Hosted deployments do not load `config/app.php`. To enable AI reporting, deploy
+the Groq-capable application release and add the following to the existing
+protected PHP array identified by `ACP_CONFIG_FILE` (not to the public release):
+
+```php
+'integrations' => ['groq'],
+'groq' => ['apiKey' => 'YOUR_NEW_KEY'],
+```
+
+Replace existing entries rather than adding duplicate keys. On Live, preserve
+any other explicitly approved integrations. Demo permits only `groq`; all other
+external integrations remain blocked, and email/payment/command restrictions
+are unchanged. Omitting the opt-in keeps Groq disabled. An enabled integration
+without a nonempty protected key fails configuration validation.
+
+Use a separate test key for Demo, retain protected-file permissions, and never
+paste the key into chat or logs. Only approved generic question words are sent
+to Groq; convention records and report results stay on the application server.
+After deployment, sign in, select a season and ask "How many 1st places?".
+Verify that the POST to `/acp_demo/admin/admins/askstatistics` returns HTTP 200
+with locally calculated metrics. A successful dashboard GET alone does not
+verify AI reporting.
 
 Demo `smtp_test` additionally requires an explicit test SMTP account, valid
 test sender, and one approved test recipient. Every To/CC/BCC recipient is
@@ -1637,9 +1693,10 @@ for an enforceable server-side boundary.
 - The PayPal payment form remains absent unless `Payments.enabled` is set by
   the validated environment configuration. Live payment credentials are not
   accepted by Demo validation.
-- reCAPTCHA, geocoding, and the stage-program integration are denied in Demo
-  with generic errors and policy-only logs. No authentication bypass replaces
-  them. Public informational WordPress links remain unchanged.
+- reCAPTCHA, geocoding, and external stage-program integrations are denied in
+  Demo with generic errors and policy-only logs. The Stage Program admin page
+  may instead load the isolated static demo build described below. Public
+  informational WordPress links remain unchanged.
 - Hosted Cake CLI commands are denied unless explicitly allowed; help remains
   available. Demo permits only an explicit future approval of
   `result_export_cleanup`, not migration or production commands. None are
@@ -1650,6 +1707,30 @@ for an enforceable server-side boundary.
 - Request host/base must match protected hosted configuration. This is checked
   before controller actions; Apache and static-file routing still require
   their own verified configuration.
+
+### Stage Program demo build
+
+The demo page only embeds `stage-program/index.html` from its own webroot when
+`stage-program/demo-build.txt` contains `ACP_STAGE_PROGRAM_DEMO_V1`. It does
+not use `STAGE_PROGRAM_AUTOMATION_URL` in Demo; the external integration
+remains blocked. Deploy `src/Deployment/StageProgramDemo.php`,
+`src/Controller/Admin/AdminsController.php`, and
+`templates/Admin/Admins/stageprogramautomation.php` with the build.
+
+From the separate Stage Program Automation source folder, run `npm run
+build:demo` with its dependencies already installed. Deploy only the resulting
+`out/` contents to `webroot/stage-program/` of the demo installation. Never
+upload the source folder, database dumps, dependencies, or the live build into
+the public directory. The build script checks the demo paths and storage keys,
+checks that the source's default presenters are absent, and writes the marker.
+The marker is a deployment check, not a security signature; do not mix it with
+files from another build. The built files are publicly accessible static assets,
+so do not include sensitive information in them.
+
+Demo schedules and custom items use separate browser storage keys, are not
+shared automatically across browsers, users, or conventions, and may be lost
+when browser storage is cleared. Shared links contain the schedule in the URL.
+The demo starts with an empty schedule; it does not read the live schedule.
 
 The app cannot install, inspect, or control system crons or arbitrary standalone
 PHP scripts. Demo must have no copied production crontab. Deny outbound SMTP,

@@ -1,6 +1,7 @@
 <?php
 $isUserPortal = $this->request->getSession()->read('user_id') > 0
 	&& in_array($this->request->getSession()->read('user_type'), ['School', 'Student', 'Teacher_Parent', 'Judge'], true);
+$entrancePage = !$isUserPortal ? $this->fetch('publicEntrance') : '';
 ?>
 <!doctype html>
 <html lang="en">
@@ -33,14 +34,15 @@ $isUserPortal = $this->request->getSession()->read('user_id') > 0
 	<?php echo $this->Html->css('front/responsive.css?v=20260826e'); ?>
 	<?php echo $this->Html->css('front/forms.css?v=20260918c'); ?>
 	<?php echo $this->Html->css('front/font-awesome.min.css'); ?>
-	<?php if ($isUserPortal) { echo $this->Html->css('front/portal.css?v=20261113j'); } ?>
+	<?php if ($isUserPortal) { echo $this->Html->css('front/portal.css?v=20261113k'); } ?>
+	<?php if ($entrancePage) { echo $this->Html->css('front/public-entrance.css?v=8'); } ?>
 	<?php echo $this->Html->script('front/jquery.min.js'); ?>
 	<?php echo $this->Html->script('front/validate.js'); ?>
 </head>
 
-<body class="<?= $isUserPortal ? 'user-portal' : 'public-site' ?>">
+<body class="<?= $isUserPortal ? 'user-portal' : ($entrancePage ? 'public-site entrance-site' : 'public-site') ?>">
 	<!-- Header Start -->
-	<?php echo $this->element($isUserPortal ? 'portal_header' : 'header'); ?>
+	<?php echo $this->element($isUserPortal ? 'portal_header' : ($entrancePage ? 'Homes/public_entrance_header' : 'header'), ['entrancePage' => $entrancePage]); ?>
     <?= $this->element('school_student_access_banner') ?>
 	<!-- Header End -->
 
@@ -51,7 +53,7 @@ $isUserPortal = $this->request->getSession()->read('user_id') > 0
 	<!-- Middle content End -->
 
 	<!-- Footer Start -->
-	<?php echo $this->element($isUserPortal ? 'portal_footer' : 'footer'); ?>
+	<?php echo $this->element($isUserPortal ? 'portal_footer' : ($entrancePage ? 'Homes/public_entrance_footer' : 'footer')); ?>
 	<!-- Footer End -->
 
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"

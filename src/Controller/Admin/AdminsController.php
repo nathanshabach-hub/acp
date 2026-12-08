@@ -550,7 +550,6 @@ class AdminsController extends AppController {
     }
 
     public function stageprogramautomation() {
-        \App\Deployment\SafetyPolicy::assertIntegrationAllowed('stage_program');
         $this->set('title', ADMIN_TITLE . 'Stage Program Automation');
         $this->viewBuilder()->setLayout('admin');
         $this->set('dashboard', '1');
@@ -558,17 +557,81 @@ class AdminsController extends AppController {
         $basePath = rtrim((string)$this->request->getAttribute('base'), '/');
         $embeddedPath = ($basePath !== '' ? $basePath : '') . '/stage-program/';
 
-        $spaUrl = env('STAGE_PROGRAM_AUTOMATION_URL');
-        if ($spaUrl === '/stage-program/' && $basePath !== '') {
-            $spaUrl = $embeddedPath;
-        }
-        if (!$spaUrl) {
-            $spaUrl = file_exists(WWW_ROOT . 'stage-program/index.html')
-                ? $embeddedPath
-                : 'http://127.0.0.1:3000';
+        $isStageProgramDemo = Configure::read('Environment.name', 'local') === 'demo';
+        $this->set('isStageProgramDemo', $isStageProgramDemo);
+        if ($isStageProgramDemo) {
+            $spaUrl = \App\Deployment\StageProgramDemo::url($basePath, WWW_ROOT);
+        } else {
+            \App\Deployment\SafetyPolicy::assertIntegrationAllowed('stage_program');
+            $spaUrl = env('STAGE_PROGRAM_AUTOMATION_URL');
+            if ($spaUrl === '/stage-program/' && $basePath !== '') {
+                $spaUrl = $embeddedPath;
+            }
+            if (!$spaUrl) {
+                $spaUrl = file_exists(WWW_ROOT . 'stage-program/index.html')
+                    ? $embeddedPath
+                    : 'http://127.0.0.1:3000';
+            }
         }
 
         $this->set('spaUrl', $spaUrl);
+    }
+
+    public function askstatistics() {
+        $this->request->allowMethod(['post']);
+        $session = $this->request->getSession();
+        $response = $this->getResponse()->withType('json')
+            ->withHeader('Cache-Control', 'private, no-store');
+        if (!(int)$session->read('admin_id') || strtolower((string)$session->read('admin_username')) === 'squad') {
+            throw new \Cake\Http\Exception\ForbiddenException('Administrator statistics access is required.');
+        }
+        $seasonId = (int)$session->read('sess_admin_header_season_id');
+        if ($seasonId <= 0 || !$this->Conventionseasons->exists(['id' => $seasonId])) {
+            return $response->withStatus(400)->withStringBody(json_encode([
+                'error' => 'Select a convention season in the header before asking a question.',
+            ], JSON_THROW_ON_ERROR));
+        }
+        $question = $this->request->getData('question');
+        try {
+            if (!is_string($question)) {
+                throw new \DomainException('Enter a statistics question.');
+            }
+            \App\Service\DashboardAssistant::safeQuestion($question);
+            if (time() - (int)$session->read('statistics_last_request') < 5) {
+                return $response->withStatus(429)->withHeader('Retry-After', '5')->withStringBody(json_encode([
+                    'error' => 'Please wait five seconds between questions.',
+                ], JSON_THROW_ON_ERROR));
+            }
+            $session->write('statistics_last_request', time());
+            $assistant = new \App\Service\DashboardAssistant(
+                new \Cake\Http\Client(),
+                (string)Configure::read('Groq.apiKey', ''),
+            );
+            $plan = $assistant->plan($question);
+            $topic = $plan['topic'];
+            $answer = (new \App\Service\ConventionStatistics($this->Conventionseasons->getConnection()))
+                ->answer($seasonId, $plan);
+            $slug = $this->Conventionseasons->find()->select(['slug'])->where(['id' => $seasonId])->first()->slug;
+            $answer['reportUrl'] = \Cake\Routing\Router::url(match ($topic) {
+                'payments' => ['prefix' => 'Admin', 'controller' => 'Transactions', 'action' => 'index'],
+                'evaluations' => ['prefix' => 'Admin', 'controller' => 'Judgeevaluations', 'action' => 'index'],
+                'schedules' => ['prefix' => 'Admin', 'controller' => 'Schedulingreports', 'action' => 'byrooms', $slug],
+                'results' => ['prefix' => 'Admin', 'controller' => 'Results', 'action' => 'overallpositions', $slug],
+                default => ['prefix' => 'Admin', 'controller' => 'Admins', 'action' => 'totalcount'],
+            });
+            return $response->withStringBody(json_encode($answer, JSON_THROW_ON_ERROR));
+        } catch (\DomainException $error) {
+            return $response->withStatus(422)->withStringBody(json_encode(['error' => $error->getMessage()], JSON_THROW_ON_ERROR));
+        } catch (\Cake\Http\Exception\ServiceUnavailableException $error) {
+            return $response->withStatus(503)->withStringBody(json_encode([
+                'error' => 'AI reporting is disabled by the environment integration policy. Enable groq in the protected server configuration.',
+            ], JSON_THROW_ON_ERROR));
+        } catch (\RuntimeException $error) {
+            $this->log('Dashboard assistant failed: ' . get_class($error) . ' (code ' . (int)$error->getCode() . ').', 'error');
+            return $response->withStatus(503)->withStringBody(json_encode([
+                'error' => 'Statistics could not be retrieved. Check the Groq key, provider limits and server connection, then try again.',
+            ], JSON_THROW_ON_ERROR));
+        }
     }
 
     public function liveschedule() {

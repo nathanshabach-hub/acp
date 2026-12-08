@@ -549,8 +549,12 @@ class EventsubmissionsController extends AppController {
         //$this->prx($condition);exit;
         $separator = implode("/", $separator);
         $this->set('separator', $separator);
-        $this->paginate = ['contain' => ['Conventionregistrations','Conventions','Users','Events','Students','Uploadeduser','Judge'], 'conditions' => $condition, 'limit' => 100000, 'order' => ['Eventsubmissions.modified' => 'DESC']];
-        $this->set('eventsubmissions', $this->paginate($this->Eventsubmissions));
+        $eventsubmissions = $this->Eventsubmissions->find()
+            ->contain(['Conventionregistrations','Conventions','Users','Events','Students','Uploadeduser','Judge'])
+            ->where($condition)
+            ->order(['Eventsubmissions.modified' => 'DESC'])
+            ->all();
+        $this->set('eventsubmissions', $eventsubmissions);
         if ($this->request->is("ajax")) {
             $this->viewBuilder()->setLayout('');
             $this->viewBuilder()->setTemplatePath('element' . DS . 'Admin/Eventsubmissions');
@@ -684,8 +688,12 @@ class EventsubmissionsController extends AppController {
         //$this->prx($condition);exit;
         $separator = implode("/", $separator);
         $this->set('separator', $separator);
-        $this->paginate = ['contain' => ['Conventionregistrations','Conventions','Users','Events','Students','Uploadeduser','Judgecommand'], 'conditions' => $condition, 'limit' => 100000, 'order' => ['Eventsubmissions.id' => 'DESC']];
-        $this->set('eventsubmissions', $this->paginate($this->Eventsubmissions));
+        $eventsubmissions = $this->Eventsubmissions->find()
+            ->contain(['Conventionregistrations','Conventions','Users','Events','Students','Uploadeduser','Judgecommand'])
+            ->where($condition)
+            ->order(['Eventsubmissions.id' => 'DESC'])
+            ->all();
+        $this->set('eventsubmissions', $eventsubmissions);
         if ($this->request->is("ajax")) {
             $this->viewBuilder()->setLayout(($this->request->is("ajax")) ? "" : "default");
             $this->viewBuilder()->setTemplatePath('Element' . DS . 'Admin/Eventsubmissions');

@@ -89,8 +89,7 @@ $this->Crstudentevents = TableRegistry::getTableLocator()->get('Crstudentevents'
 <div class="admin_loader" id="loaderID"><?php echo $this->Html->image('loader_large_blue.gif');?></div>
 <?php if (!$eventsubmissions->isEmpty()) { ?> 
     <?php
-    $paginationParams = $this->Paginator->params();
-    $totalEntries = (int)($paginationParams['count'] ?? count($eventsubmissions));
+    $totalEntries = count($eventsubmissions);
     ?>
     <div class="panel-body">
         <div class="ersu_message"> <?php echo $this->Flash->render() ?></div>
@@ -98,15 +97,6 @@ $this->Crstudentevents = TableRegistry::getTableLocator()->get('Crstudentevents'
         <section id="no-more-tables" class="lstng-section">
             <div class="topn">
                 <div class="topn_left">Command Performance</div>
-                <div class="topn_right ajshort" id="pagingLinks" align="right">
-                    <span style="font-weight:600;margin-right:10px;">Total entries: <?php echo number_format($totalEntries); ?></span>
-                    <?php 
-                        echo $this->Paginator->counter(['model' => 'Eventsubmissions', 'format' => '{{page}} of {{pages}} &nbsp;']);
-                        echo $this->Paginator->prev('« Prev');
-                        echo $this->Paginator->numbers();
-                        echo $this->Paginator->next('Next »');
-                    ?>
-                </div>
             </div>   
 
             <div class="tbl-resp-listing">

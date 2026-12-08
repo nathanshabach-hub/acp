@@ -23,7 +23,7 @@
                     <?php
                     echo $this->Paginator->counter(['model' => 'Users']);
                     echo $this->Paginator->prev('« Prev');
-                    echo $this->Paginator->numbers();
+                    echo $this->Paginator->numbers() ?: '<li class="active"><span aria-current="page">1</span></li>';
                     echo $this->Paginator->next('Next »');
                     ?>
                 </div>

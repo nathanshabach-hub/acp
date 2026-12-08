@@ -9,6 +9,8 @@ use App\Service\PermissionFormSubmissions;
 use App\Service\SchoolPermissionForm;
 use App\View\AppView;
 use Cake\Datasource\ConnectionManager;
+use Cake\Database\Connection;
+use Cake\Database\StatementInterface;
 use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Exception\InvalidCsrfTokenException;
 use Cake\Http\Exception\NotFoundException;
@@ -25,14 +27,28 @@ if (\App\Deployment\Environment::isHosted()) {
 }
 Router::reload();
 (require dirname(__DIR__, 2) . '/config/routes.php')(Router::createRouteBuilder('/'));
+// MySQL cannot join the same temporary table twice; use an equivalent temporary copy.
+class PermissionFixtureConnection extends Connection
+{
+    public function execute(string $sql, array $params = [], array $types = []): StatementInterface
+    {
+        $sql = str_replace('JOIN users supervisor ON', 'JOIN fixture_supervisor_users supervisor ON', $sql);
+        return parent::execute($sql, $params, $types);
+    }
+}
+$config = ConnectionManager::getConfig('default');
+ConnectionManager::setConfig('permission_fixture', new PermissionFixtureConnection($config));
+ConnectionManager::alias('permission_fixture', 'default');
 $db = ConnectionManager::get('default');
-foreach (['users', 'conventions', 'conventionregistrations', 'conventionregistrationteachers', 'conventionregistrationstudents'] as $table) {
+foreach (['users', 'conventions', 'conventionregistrations', 'conventionregistrationteachers', 'conventionregistrationstudents', 'supervisor_agreements'] as $table) {
     $schema = $db->execute("SHOW CREATE TABLE $table")->fetch('num')[1];
     $db->execute(preg_replace('/^CREATE TABLE /', 'CREATE TEMPORARY TABLE ', $schema));
 }
+$schema = $db->execute('SHOW CREATE TABLE users')->fetch('num')[1];
+$db->execute(preg_replace('/^CREATE (?:TEMPORARY )?TABLE `users`/', 'CREATE TEMPORARY TABLE `fixture_supervisor_users`', $schema));
 $db->execute("INSERT INTO users (id, user_type, first_name, middle_name, status, activation_status, school_kind) VALUES (1000, 'School', 'Fixture School', 'Fixture Administrator', 1, 1, 'school')");
 $db->execute("INSERT INTO conventions (id, name, status, created, modified) VALUES (1000, 'Fixture Convention', 1, NOW(), NOW())");
-$db->execute('INSERT INTO conventionregistrations (id, user_id, convention_id, conventionseason_id, season_year) VALUES (1000, 1000, 1000, 1000, 2098)');
+$db->execute('INSERT INTO conventionregistrations (id, user_id, convention_id, conventionseason_id, season_id, season_year, status) VALUES (1000, 1000, 1000, 1000, 1, 2098, 1)');
 $root = TMP . 'school-permission-test-' . bin2hex(random_bytes(6));
 $storage = new PermissionFormSubmissions($root);
 $make = static function (string $method = 'GET', array $body = [], int $userId = 1000, int $registrationId = 1000, string $action = 'permissionsformschools') use ($storage): ConventionregistrationsController {
@@ -196,15 +212,64 @@ try {
         (1001, 1000, 'Teacher_Parent', 'First', 'Supervisor', 'M', '11111111', 1, 1),
         (1002, 1000, 'Teacher_Parent', 'Second', 'Supervisor', 'F', '22222222', 1, 1),
         (2001, 2000, 'Teacher_Parent', 'Other', 'School', 'M', '33333333', 1, 1)");
+    $db->execute("INSERT INTO fixture_supervisor_users SELECT * FROM users WHERE user_type='Teacher_Parent'");
     $db->execute("INSERT INTO users (id, school_id, user_type, first_name, last_name, gender, birth_year) VALUES
         (1101, 1000, 'Student', 'Assigned', 'Student', 'M', 2082),
         (2101, 2000, 'Student', 'Other', 'Student', 'F', 2082)");
     $db->execute('INSERT INTO conventionregistrationteachers (id, conventionregistration_id, user_id, teacher_id, status) VALUES
         (1001, 1000, 1000, 1001, 1), (1002, 1000, 1000, 1002, 1), (2001, 1000, 1000, 2001, 1)');
-    $db->execute('INSERT INTO conventionregistrationstudents (id, conventionregistration_id, user_id, student_id, teacher_parent_id, status) VALUES
-        (1000, 1000, 1000, 1101, 1001, 1), (2000, 1000, 1000, 2101, 1001, 1)');
+    $db->execute('INSERT INTO conventionregistrationstudents (id, conventionregistration_id, convention_id, season_id, season_year, user_id, student_id, teacher_parent_id, status) VALUES
+        (1000, 1000, 1000, 1, 2098, 1000, 1101, 1001, 1), (2000, 1000, 1000, 1, 2098, 1000, 2101, 1001, 1)');
     $adultController = static fn(string $method = 'GET', array $data = [], int $user = 1000, int $registration = 1000)
         => $make($method, $data, $user, $registration, 'permissionsformadult');
+    $permissionPage = $make('GET', [], 1000, 1000, 'permissionsforms');
+    $permissionPage->permissionsforms();
+    $check(str_contains($permissionPage->viewBuilder()->getVar('adultAgreementBlock'), 'accept their agreement in their Supervisors Portal Notification'),
+        'The school sees why the adult form is unavailable while an assigned supervisor has not accepted.');
+    $permissionView = new AppView($permissionPage->getRequest());
+    $permissionView->set($permissionPage->viewBuilder()->getVars());
+    $permissionHtml = $permissionView->render('Conventionregistrations/permissionsforms', false);
+    $check(str_contains($permissionHtml, 'disabled>Open Fillable Form</button>')
+        && !str_contains($permissionHtml, 'href="/conventionregistrations/permissionsformadult"')
+        && str_contains($permissionHtml, 'href="/conventionregistrations/permissionsformschools"'),
+        'The adult form is disabled with an explanation while other permission forms remain available.');
+    foreach (['GET', 'POST'] as $method) {
+        $blocked = $adultController($method)->permissionsformadult();
+        $check($blocked?->getStatusCode() === 302
+            && str_contains($blocked->getHeaderLine('Location'), '/conventionregistrations/permissionsforms')
+            && count($storage->all()) === 1, "$method cannot open or submit the adult form while acceptance is pending.");
+    }
+    $upload = $make('POST', ['form_type' => 'adult_registration'], 1000, 1000, 'permissionsformsubmit');
+    $check($upload->permissionsformsubmit()?->getStatusCode() === 302 && count($storage->all()) === 1,
+        'An uploaded adult form cannot bypass the pending agreement.');
+    $db->execute("INSERT INTO supervisor_agreements (supervisor_id, convention_id, season_id, season_year, created, accepted_at) VALUES
+        (1001, 1000, 1, 2097, NOW(), NOW())");
+    $check($adultController()->permissionsformadult()?->getStatusCode() === 302,
+        'Acceptance for another year does not unlock the form.');
+    $db->execute("INSERT INTO supervisor_agreements (supervisor_id, convention_id, season_id, season_year, created, accepted_at) VALUES
+        (1001, 1000, 1, 2098, NOW(), NOW())");
+    $permissionPage = $make('GET', [], 1000, 1000, 'permissionsforms');
+    $permissionPage->permissionsforms();
+    $check($permissionPage->viewBuilder()->getVar('adultAgreementBlock') === null,
+        'An unassigned supervisor does not block the form once the assigned supervisor has accepted.');
+    $permissionView = new AppView($permissionPage->getRequest());
+    $permissionView->set($permissionPage->viewBuilder()->getVars());
+    $permissionHtml = $permissionView->render('Conventionregistrations/permissionsforms', false);
+    $check(str_contains($permissionHtml, 'href="/conventionregistrations/permissionsformadult"'),
+        'The adult form link returns after all assigned supervisors accept.');
+    $db->execute('UPDATE conventionregistrationstudents SET teacher_parent_id=1002 WHERE id=1000');
+    $check($adultController()->permissionsformadult()?->getStatusCode() === 302,
+        'A newly assigned supervisor must accept before the form can open.');
+    $db->execute("INSERT INTO supervisor_agreements (supervisor_id, convention_id, season_id, season_year, created, accepted_at) VALUES
+        (1002, 1000, 1, 2098, NOW(), NOW())");
+    $db->execute('UPDATE conventionregistrationstudents SET teacher_parent_id=1001 WHERE id=1000');
+    $db->execute('INSERT INTO conventionregistrationstudents (id, conventionregistration_id, convention_id, season_id, season_year, user_id, student_id, teacher_parent_id, status)
+        VALUES (1003, 1000, 1000, 1, 2098, 1000, 1101, 1002, 1)');
+    $db->execute('UPDATE supervisor_agreements SET accepted_at=NULL WHERE supervisor_id=1002 AND season_year=2098');
+    $check($adultController()->permissionsformadult()?->getStatusCode() === 302,
+        'One accepted supervisor cannot unlock the form while another assigned supervisor is pending.');
+    $db->execute('UPDATE supervisor_agreements SET accepted_at=NOW() WHERE supervisor_id=1002 AND season_year=2098');
+    $db->execute('DELETE FROM conventionregistrationstudents WHERE id=1003');
     $adultGet = $adultController();
     $adultGet->permissionsformadult();
     $roster = $adultGet->viewBuilder()->getVar('adultForms');

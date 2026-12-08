@@ -84,7 +84,7 @@ final class ScopedPublicationCsrfMiddleware implements MiddlewareInterface
             return false;
         }
         if ($controller === 'admins') {
-            return in_array($action, ['errorlogs', 'deleteerrorlogs', 'permissionforms', 'deletepermissionform'], true);
+            return in_array($action, ['errorlogs', 'deleteerrorlogs', 'permissionforms', 'deletepermissionform', 'dashboard', 'askstatistics'], true);
         }
         if ($controller === 'transactions') {
             return in_array($action, ['index', 'cancelrequest', 'deleteconfirmed', 'viewdetails', 'invoice', 'invoicepdf'], true);

@@ -113,6 +113,7 @@ class SchedulingreportsController extends AppController {
 					'Users.user_type' => 'School',
 				])
 				->order(['Users.first_name' => 'ASC'])
+				->all()
 				->combine('id', 'first_name')
 				->toArray();
 			$this->set('schoolsDD', $schoolsDD);
@@ -336,6 +337,7 @@ class SchedulingreportsController extends AppController {
 					'Users.user_type' => 'School',
 				])
 				->order(['Users.first_name' => 'ASC'])
+				->all()
 				->combine('id', 'first_name')
 				->toArray();
 			$this->set('schoolsDD', $schoolsDD);

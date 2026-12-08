@@ -23,7 +23,6 @@ final class ResultPackageService
         $positionsByEvent = [];
         $studentIds = [];
         $groupPositionIds = [];
-        $submissionIds = [];
         $positions = $this->tables->get('Resultpositions')->find()
             ->where([
                 'Resultpositions.user_id' => $schoolId,
@@ -61,9 +60,6 @@ final class ResultPackageService
                 $studentIds[] = (int)$position['student_id'];
             } elseif (!empty($position['group_name'])) {
                 $groupPositionIds[] = (int)$position['id'];
-            }
-            if (!empty($position['eventsubmission_id'])) {
-                $submissionIds[] = (int)$position['eventsubmission_id'];
             }
         }
 
@@ -106,9 +102,17 @@ final class ResultPackageService
             }
         }
 
+        $nomineeScope = [
+            ['Eventsubmissions.user_id' => $schoolId],
+            ['Eventsubmissions.conventionregistration_id' => $registrationId],
+        ];
+        if ($studentIds) {
+            $nomineeScope[] = ['Eventsubmissions.student_id IN' => array_values(array_unique($studentIds))];
+        }
         $submissionScope = [[
             'Eventsubmissions.conventionseason_id' => $seasonId,
             'Eventsubmissions.event_id IN' => $eventIds,
+            'OR' => $nomineeScope,
         ]];
         if ($submissionIds) {
             $submissionScope[] = ['Eventsubmissions.id IN' => array_values(array_unique($submissionIds))];
@@ -196,5 +200,144 @@ final class ResultPackageService
         }
 
         return $result;
+    }
+
+    public function individuals(int $schoolId, int $seasonId, int $registrationId): array
+    {
+        $positions = $this->tables->get('Resultpositions')->find()
+            ->where([
+                'Resultpositions.user_id' => $schoolId,
+                'Resultpositions.conventionseason_id' => $seasonId,
+                'Resultpositions.position >' => 0,
+                'Resultpositions.position <=' => 6,
+            ])
+            ->notMatching('Eventsubmissions', static function ($query) {
+                return $query->where(['Eventsubmissions.guideline_breach' => GuidelineBreachPolicy::STATUS_ACCEPTED]);
+            })
+            ->contain(['Events' => ['fields' => ['Events.id', 'Events.event_name', 'Events.event_id_number']]])
+            ->orderBy(['Resultpositions.position' => 'ASC', 'Resultpositions.id' => 'ASC'])
+            ->enableHydration(false)->all()->toList();
+
+        $direct = [];
+        foreach ($positions as $position) {
+            if ((int)$position['student_id'] > 0) {
+                $direct[(int)$position['student_id']][] = $position;
+            }
+        }
+        if (!$direct) {
+            return [];
+        }
+        $studentIds = array_keys($direct);
+        $positionsById = array_column($positions, null, 'id');
+        $memberships = $this->tables->get('Crstudentevents')->find();
+        $memberships->select([
+            'id' => 'Crstudentevents.id',
+            'student_id' => 'Crstudentevents.student_id',
+            'event_id' => 'Crstudentevents.event_id',
+            'group_name' => 'Crstudentevents.group_name',
+            'position_id' => $memberships->func()->min('PackagePositions.id'),
+        ])
+            // Compare legacy group names using the database collation.
+            ->leftJoin(['PackagePositions' => 'resultpositions'], [
+                'PackagePositions.event_id = Crstudentevents.event_id',
+                'PackagePositions.id IN' => array_keys($positionsById),
+                'OR' => [
+                    'PackagePositions.group_name = Crstudentevents.group_name',
+                    'Crstudentevents.group_name IS' => null,
+                    'Crstudentevents.group_name IN' => ['', '0'],
+                ],
+            ], ['PackagePositions.id' => 'integer'])
+            ->where([
+                'Crstudentevents.user_id' => $schoolId,
+                'Crstudentevents.conventionseason_id' => $seasonId,
+                'Crstudentevents.student_id IN' => $studentIds,
+                'Crstudentevents.event_id >' => 0,
+            ])
+            ->groupBy(['Crstudentevents.id', 'Crstudentevents.student_id', 'Crstudentevents.event_id', 'Crstudentevents.group_name'])
+            ->orderBy(['Crstudentevents.id' => 'ASC'])
+            ->enableHydration(false);
+        $groups = [];
+        foreach ($memberships->all() as $membership) {
+            $groups[(int)$membership['student_id']][] = $membership;
+        }
+
+        $submissionScope = [[
+            'conventionseason_id' => $seasonId,
+            'event_id IN' => array_values(array_unique(array_column($positions, 'event_id'))),
+            'OR' => [
+                'student_id IN' => $studentIds,
+                'user_id IN' => $studentIds,
+                'conventionregistration_id' => $registrationId,
+            ],
+        ]];
+        $submissionIds = array_values(array_unique(array_filter(array_column($positions, 'eventsubmission_id'))));
+        if ($submissionIds) {
+            $submissionScope[] = ['id IN' => $submissionIds];
+        }
+        $submissions = $this->tables->get('Eventsubmissions')->find()
+            ->select(['id', 'event_id', 'student_id', 'user_id', 'conventionseason_id', 'conventionregistration_id'])
+            ->where(['command_performance' => 1, 'OR' => $submissionScope])
+            ->enableHydration(false)->all();
+        $submissionCp = $studentCp = $userCp = $registrationCp = [];
+        foreach ($submissions as $submission) {
+            $submissionCp[(int)$submission['id']] = true;
+            if ((int)$submission['conventionseason_id'] === $seasonId) {
+                $eventId = (int)$submission['event_id'];
+                $studentCp[$eventId][(int)$submission['student_id']] = true;
+                $userCp[$eventId][(int)$submission['user_id']] = true;
+                if ((int)$submission['conventionregistration_id'] === $registrationId) {
+                    $registrationCp[$eventId] = true;
+                }
+            }
+        }
+
+        $students = $this->tables->get('Users')->find()
+            ->select(['id', 'first_name', 'middle_name', 'last_name', 'birth_year', 'gender'])
+            ->where(['id IN' => $studentIds])
+            ->orderBy(['first_name' => 'ASC'])
+            ->all();
+        $reports = [];
+        foreach ($students as $student) {
+            $studentId = (int)$student->id;
+            $seenEvents = $placements = [];
+            foreach ($direct[$studentId] as $position) {
+                $eventId = (int)$position['event_id'];
+                if ($eventId && !isset($seenEvents[$eventId])) {
+                    $seenEvents[$eventId] = true;
+                    $placements[] = [$position, null];
+                }
+            }
+            foreach ($groups[$studentId] ?? [] as $membership) {
+                $eventId = (int)$membership['event_id'];
+                if (isset($seenEvents[$eventId])) {
+                    continue;
+                }
+                $seenEvents[$eventId] = true;
+                if ($membership['position_id'] !== null) {
+                    $placements[] = [$positionsById[$membership['position_id']], $membership];
+                }
+            }
+
+            $rows = [];
+            foreach ($placements as [$position, $membership]) {
+                $eventId = (int)$position['event_id'];
+                $rows[] = [
+                    'place' => $membership === null
+                        ? $position['position']
+                        : 'Group:' . $membership['group_name'] . ' Place:' . $position['position'],
+                    'points' => $position['points_obtained'],
+                    'event_name' => $position['Events']['event_name'] ?? '',
+                    'event_id_number' => $position['Events']['event_id_number'] ?? '',
+                    'commandPerformance' => isset($submissionCp[(int)$position['eventsubmission_id']])
+                        || isset($studentCp[$eventId][$studentId])
+                        || isset($userCp[$eventId][$studentId])
+                        || isset($registrationCp[$eventId]),
+                    'slug' => $membership === null ? $position['slug'] : null,
+                ];
+            }
+            $reports[] = ['student' => $student, 'rows' => $rows];
+        }
+
+        return $reports;
     }
 }

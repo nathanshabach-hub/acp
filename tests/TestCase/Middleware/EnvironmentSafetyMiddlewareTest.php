@@ -175,6 +175,31 @@ final class EnvironmentSafetyMiddlewareTest extends TestCase
         SafetyPolicy::assertIntegrationAllowed('recaptcha');
     }
 
+    public function testDemoStillBlocksExternalStageProgramIntegration(): void
+    {
+        $this->expectException(ServiceUnavailableException::class);
+        SafetyPolicy::assertIntegrationAllowed('stage_program');
+    }
+
+    public function testDemoGroqRequiresExplicitOptIn(): void
+    {
+        $this->expectException(ServiceUnavailableException::class);
+        SafetyPolicy::assertIntegrationAllowed('groq');
+    }
+
+    public function testDemoAllowsOnlyGroqEvenIfOtherIntegrationsAreAccidentallyListed(): void
+    {
+        Configure::write('Integrations.allowed', ['groq', 'recaptcha', 'stage_program']);
+        SafetyPolicy::assertIntegrationAllowed('groq');
+        foreach (['recaptcha', 'stage_program'] as $integration) {
+            try {
+                SafetyPolicy::assertIntegrationAllowed($integration);
+                $this->fail('A non-Groq demo integration was allowed.');
+            } catch (ServiceUnavailableException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
     public function testDemoCannotRunProductionOrMigrationCommands(): void
     {
         $this->expectException(RuntimeException::class);

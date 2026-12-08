@@ -6,6 +6,7 @@ use App\Controller\AppController;
 use App\Controller\Traits\ScheduleProgressRedirectTrait;
 use App\Scheduling\DayStrategy;
 use App\Scheduling\KnockoutBracketPlanner;
+use App\Scheduling\OpenPerformanceDefaults;
 use App\Scheduling\JudgeScheduleGate;
 use App\Scheduling\TimetableLoader;
 use App\Scheduling\SlotPlanner;
@@ -339,6 +340,10 @@ private $scheduleWindowWarningShown = false;
 				->where(['Schedulingeventtweaks.conventionseasons_id' => $conventionSD->id,
 				         'Schedulingeventtweaks.event_id'             => $eventIDCS])
 				->first();
+			if (!$eventTweak) {
+				$defaults = OpenPerformanceDefaults::forEvent((string)$eventD->event_id_number, (int)$conventionSD->season_year);
+				$eventTweak = $defaults === null ? null : (object)$defaults;
+			}
 			// B: override room list with the pinned room
 			if ($eventTweak && $eventTweak->pinned_room_id) {
 				$roomArrCSEvent = [(int)$eventTweak->pinned_room_id];
@@ -479,7 +484,11 @@ private $scheduleWindowWarningShown = false;
 				{
 					$c1EventsWithGroups++;
 
-					$eventBandsC1 = $this->buildCategory4EventBands($schedulingsD, $eventTweak);
+					$eventBandsC1 = $this->buildCategory4EventBands(
+						$schedulingsD,
+						$eventTweak,
+						OpenPerformanceDefaults::usesWednesday((string)$eventD->event_id_number, (int)$conventionSD->season_year, $eventTweak->pinned_day ?? null)
+					);
 
 					shuffle($mainArrForEvent);
 					$c1RoomLanes = array_fill_keys(array_values(array_unique(array_map('intval', $roomArrCSEvent))), 1);
@@ -2110,18 +2119,31 @@ private $scheduleWindowWarningShown = false;
 		return $bands;
 	}
 
-	private function buildCategory4EventBands($schedulingsD, $eventTweak4): array
+	private function buildCategory4EventBands($schedulingsD, $eventTweak4, bool $fallbackAfterWednesday = false): array
 	{
 		$bands = $this->buildConventionBands($schedulingsD);
 		if (empty($bands)) {
 			return [];
 		}
 
-		if ($eventTweak4 && !empty($eventTweak4->pinned_day)) {
+		$effectivePinnedDay = $eventTweak4->pinned_day ?? null;
+		if ($fallbackAfterWednesday) {
+			$anchor = OpenPerformanceDefaults::wednesday(
+				date('Y-m-d', strtotime((string)$schedulingsD->start_date)),
+				(int)$schedulingsD->number_of_days
+			);
+			$bands = array_values(array_filter($bands, static fn ($band) => $band['date'] >= $anchor));
+			if (!$bands) {
+				return [];
+			}
+			$effectivePinnedDay = $bands[0]['day'];
+		}
+
+		if ($eventTweak4 && !empty($effectivePinnedDay)) {
 			$firstPinnedIndex = null;
 			$firstPinnedDate = null;
 			foreach ($bands as $index => $band) {
-				if ($band['day'] === $eventTweak4->pinned_day) {
+				if ($band['day'] === $effectivePinnedDay) {
 					$firstPinnedIndex = $index;
 					$firstPinnedDate = $band['date'] ?? null;
 					break;
@@ -2140,12 +2162,12 @@ private $scheduleWindowWarningShown = false;
 
 		if ($eventTweak4 && !empty($eventTweak4->pinned_start_time)) {
 			$pinnedStart = date('H:i:s', strtotime($eventTweak4->pinned_start_time));
-			$pinnedDay = !empty($eventTweak4->pinned_day) ? trim((string)$eventTweak4->pinned_day) : null;
+			$pinnedDay = !empty($effectivePinnedDay) ? trim((string)$effectivePinnedDay) : null;
 			$startBandIndex = null;
 			$startBand = null;
 
 			foreach ($bands as $idx => $band) {
-				if ($pinnedDay !== null && $pinnedDay !== '' && $band['day'] !== $pinnedDay) {
+				if (!$fallbackAfterWednesday && $pinnedDay !== null && $pinnedDay !== '' && $band['day'] !== $pinnedDay) {
 					continue;
 				}
 

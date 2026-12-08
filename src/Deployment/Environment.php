@@ -98,7 +98,8 @@ final class Environment
                 || !str_contains(strtolower($database['username']), 'demo')
                 || !in_array($settings['emailMode'] ?? null, ['capture', 'smtp_test'], true)
                 || !in_array($settings['payments'] ?? null, ['disabled', 'sandbox'], true)
-                || ($settings['integrations'] ?? null) !== []
+                || !is_array($settings['integrations'] ?? null)
+                || array_filter($settings['integrations'], static fn($integration): bool => $integration !== 'groq') !== []
                 || !is_array($settings['commands'] ?? null)
                 || array_diff($settings['commands'], ['result_export_cleanup']) !== []) {
                 throw new RuntimeException('Demo safety configuration is incomplete or unsafe.');
@@ -143,6 +144,12 @@ final class Environment
                 || str_ends_with($settings['sender'], '.invalid')) {
                 throw new RuntimeException('An explicit Live sender address is required.');
             }
+        }
+        $groq = $settings['groq'] ?? [];
+        if (!is_array($groq) || array_diff(array_keys($groq), ['apiKey']) !== []
+            || (isset($groq['apiKey']) && !is_string($groq['apiKey']))
+            || (in_array('groq', $settings['integrations'], true) && trim($groq['apiKey'] ?? '') === '')) {
+            throw new RuntimeException('An enabled Groq integration requires an API key in protected configuration.');
         }
 
         return $settings;
@@ -227,6 +234,7 @@ final class Environment
             'sandboxEmail' => $settings['paypalSandboxEmail'] ?? null,
         ];
         $config['Integrations']['allowed'] = $settings['integrations'];
+        $config['Groq'] = ['apiKey' => $settings['groq']['apiKey'] ?? ''];
         $config['Commands']['allowed'] = $settings['commands'];
 
         return $config;

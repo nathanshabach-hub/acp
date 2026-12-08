@@ -763,6 +763,7 @@ class UsersController extends AppController{
         
         $separator = array();
         $condition = array();
+        $keyword = trim((string)$this->request->getQuery('keyword', ''));
         
         $condition[] = "(Users.user_type = 'Teacher_Parent')";
 
@@ -905,6 +906,7 @@ class UsersController extends AppController{
             'sortableFields' => $sortableFields,
         ];
         $users = $this->paginate($query);
+        $this->setLegacyPaging('Users', $users);
         if ($schoolSort === 'ASC' || $schoolSort === 'DESC') {
             $sortedRows = $users->toList();
             $schoolIds = [];
@@ -1118,6 +1120,7 @@ class UsersController extends AppController{
         
         $separator = array();
         $condition = array();
+        $keyword = trim((string)$this->request->getQuery('keyword', ''));
         
         $condition[] = "(Users.user_type = 'Student')";
 
@@ -1241,10 +1244,11 @@ class UsersController extends AppController{
         ];
 
         $users = $this->paginate($usersQuery);
+        $this->setLegacyPaging('Users', $users);
         $this->set('users', $users);
         if($this->request->is("ajax")){
             $this->viewBuilder()->disableAutoLayout();
-            $this->viewBuilder()->setTemplatePath('Element' . DS . 'Admin/Users');
+            $this->viewBuilder()->setTemplatePath('element' . DS . 'Admin/Users');
             $this->render('students');
         }
     }

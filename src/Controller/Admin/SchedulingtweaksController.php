@@ -3,6 +3,7 @@
 namespace App\Controller\Admin;
 
 use App\Controller\AppController;
+use App\Scheduling\OpenPerformanceDefaults;
 
 #[\AllowDynamicProperties]
 class SchedulingtweaksController extends AppController {
@@ -183,6 +184,14 @@ class SchedulingtweaksController extends AppController {
                 $tw->concurrent_students_at_once = $concurrentStudentsMap[$eventId];
             }
             $tweaksMap[$tw->event_id] = $tw;
+        }
+        foreach ($eventsForTweaks as $event) {
+            if (!isset($tweaksMap[$event->id])) {
+                $defaults = OpenPerformanceDefaults::forEvent((string)$event->event_id_number, (int)$conventionSD->season_year);
+                if ($defaults !== null) {
+                    $tweaksMap[$event->id] = (object)($defaults + ['is_schedule_default' => true]);
+                }
+            }
         }
         $this->set('tweaksMap', $tweaksMap);
 
@@ -427,6 +436,12 @@ class SchedulingtweaksController extends AppController {
                 $tweak->conventionseasons_id = $conventionSD->id;
                 $tweak->event_id = $eventId;
                 $tweak->created = date('Y-m-d H:i:s');
+                $event = $this->Events->find()->select(['event_id_number'])->where(['Events.id' => $eventId])->first();
+                $defaults = $event ? OpenPerformanceDefaults::forEvent((string)$event->event_id_number, (int)$conventionSD->season_year) : null;
+                if ($defaults !== null) {
+                    $tweak->pinned_day = $defaults['pinned_day'];
+                    $tweak->pinned_start_time = $defaults['pinned_start_time'];
+                }
             }
 
             if ($applyPinnedDay) {
@@ -479,7 +494,10 @@ class SchedulingtweaksController extends AppController {
                 'Schedulingeventtweaks.conventionseasons_id' => $conventionSD->id,
                 'Schedulingeventtweaks.event_id'             => (int) $event_id,
             ]);
-            $this->Flash->success('Tweak cleared.');
+            $event = $this->Events->find()->select(['event_id_number'])->where(['Events.id' => (int)$event_id])->first();
+            $this->Flash->success($event && OpenPerformanceDefaults::forEvent((string)$event->event_id_number, (int)$conventionSD->season_year) !== null
+                ? 'Tweak cleared; the default Wednesday start has been restored.'
+                : 'Tweak cleared.');
         }
 
         return $this->redirect(['action' => 'index', $convention_season_slug]);
