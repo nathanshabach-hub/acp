@@ -156,10 +156,11 @@ final class Environment
             throw new RuntimeException('Error-log email configuration is invalid.');
         }
         if (($errorLogEmail['enabled'] ?? false) === true) {
+            $effectiveSender = $errorLogEmail['from'] ?? ($settings['sender'] ?? null);
             if (!is_string($errorLogEmail['to'] ?? null)
                 || filter_var($errorLogEmail['to'], FILTER_VALIDATE_EMAIL) === false
-                || (isset($errorLogEmail['from']) && (!is_string($errorLogEmail['from'])
-                    || filter_var($errorLogEmail['from'], FILTER_VALIDATE_EMAIL) === false))) {
+                || !is_string($effectiveSender)
+                || filter_var($effectiveSender, FILTER_VALIDATE_EMAIL) === false) {
                 throw new RuntimeException('Enabled error-log email requires valid recipient and sender addresses.');
             }
         }
@@ -250,7 +251,9 @@ final class Environment
         $config['ErrorLogEmail'] = [
             'enabled' => ($settings['errorLogEmail']['enabled'] ?? false) === true,
             'to' => $settings['errorLogEmail']['to'] ?? null,
-            'from' => $settings['errorLogEmail']['from'] ?? null,
+            'from' => $settings['errorLogEmail']['from'] ?? ($settings['sender'] ?? null),
+            'environment' => $name,
+            'baseUrl' => $settings['publicUrl'] ?? null,
         ];
         $config['Log']['error_email'] = array_replace($config['Log']['error_email'] ?? [
             'className' => 'App\\Log\\Engine\\ErrorEmailLog',
@@ -258,6 +261,8 @@ final class Environment
             'enabled' => false,
             'to' => null,
             'from' => null,
+            'environment' => 'local',
+            'baseUrl' => null,
         ], $config['ErrorLogEmail']);
         $config['Commands']['allowed'] = $settings['commands'];
 

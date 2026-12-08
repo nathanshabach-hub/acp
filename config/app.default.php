@@ -310,6 +310,8 @@ return [
             'enabled' => false,
             'to' => null,
             'from' => null,
+            'environment' => 'local',
+            'baseUrl' => null,
             'levels' => ['error', 'critical', 'alert', 'emergency'],
         ],
     ],
@@ -318,6 +320,8 @@ return [
         'enabled' => false,
         'to' => null,
         'from' => null,
+        'environment' => 'local',
+        'baseUrl' => null,
     ],
 
     /**

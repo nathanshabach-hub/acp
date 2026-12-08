@@ -30,8 +30,9 @@ final class DemoSmtpTransport extends SmtpTransport
         $from = $message->getFrom();
         $displayName = null;
         if ($from && is_array($from)) {
+            $address = (string)key($from);
             $first = reset($from);
-            if (is_string($first) && trim($first) !== '') {
+            if (is_string($first) && trim($first) !== '' && strcasecmp(trim($first), $address) !== 0) {
                 $displayName = $first;
             }
         }

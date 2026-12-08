@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace App\Log\Engine;
 
-use Cake\Core\Configure;
 use Cake\Log\Engine\BaseLog;
 use Cake\Mailer\Mailer;
 use App\Utility\PortalErrorLogs;
@@ -30,14 +29,14 @@ final class ErrorEmailLog extends BaseLog
         if (!is_string($to) || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
             return;
         }
-        $from = $this->getConfig('from') ?: Configure::read('Email.default.from');
+        $from = $this->getConfig('from');
         if (!is_string($from) || filter_var($from, FILTER_VALIDATE_EMAIL) === false) {
             return;
         }
         $busy = true;
         try {
-            $environment = (string)Configure::read('Environment.name', 'local');
-            $url = ((string)Configure::read('App.fullBaseUrl', '') ?: (string)($_SERVER['HTTP_HOST'] ?? 'unknown-host'));
+            $environment = (string)$this->getConfig('environment', 'local');
+            $url = (string)$this->getConfig('baseUrl', ($_SERVER['HTTP_HOST'] ?? 'unknown-host'));
             $text = $this->interpolate($message, $context);
             $header = date('Y-m-d H:i:s') . ' ' . strtolower((string)$level) . ': ' . $text;
             $parser = new PortalErrorLogs();

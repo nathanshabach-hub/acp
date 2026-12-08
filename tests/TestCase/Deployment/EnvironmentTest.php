@@ -166,6 +166,7 @@ final class EnvironmentTest extends TestCase
             ['securitySalt', 'REPLACE'], ['storageRoot', dirname(__DIR__, 4)],
             ['database', ['host' => 'localhost', 'database' => 'live', 'username' => 'live', 'password' => 'synthetic']],
         ];
+        $optionalKeys = ['errorLogEmail'];
         foreach ($scenarios as [$key, $value]) {
             $settings = $this->settings();
             $settings[$key] = $value;
@@ -177,6 +178,10 @@ final class EnvironmentTest extends TestCase
             }
             $settings = $this->settings();
             unset($settings[$key]);
+            if (in_array($key, $optionalKeys, true)) {
+                Environment::validate('demo', $settings, dirname(__DIR__, 4));
+                continue;
+            }
             try {
                 Environment::validate('demo', $settings, dirname(__DIR__, 4));
                 $this->fail('Missing Demo configuration was accepted: ' . $key);
