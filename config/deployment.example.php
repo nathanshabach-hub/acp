@@ -30,7 +30,7 @@ return [
     'integrations' => [],
     // Optional AI reporting: set integrations to ['groq'] and supply the key privately.
     'groq' => ['apiKey' => ''],
-    // Optional immediate error-log emails.
+    // Optional error-log emails, limited to one delivery attempt every five minutes.
     'errorLogEmail' => [
         'enabled' => false,
         'to' => 'REPLACE_WITH_DEVELOPER_EMAIL',

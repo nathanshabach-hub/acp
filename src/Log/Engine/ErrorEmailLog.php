@@ -11,6 +11,8 @@ use Throwable;
 
 final class ErrorEmailLog extends BaseLog
 {
+    private const MIN_EMAIL_INTERVAL = 300;
+
     protected array $_defaultConfig = [
         'enabled' => false,
         'to' => null,
@@ -35,6 +37,10 @@ final class ErrorEmailLog extends BaseLog
         }
         $busy = true;
         try {
+            if (!$this->reserveDelivery()) {
+                return;
+            }
+
             $environment = (string)$this->getConfig('environment', 'local');
             $url = (string)$this->getConfig('baseUrl', ($_SERVER['HTTP_HOST'] ?? 'unknown-host'));
             $text = $this->interpolate($message, $context);
@@ -55,6 +61,45 @@ final class ErrorEmailLog extends BaseLog
             error_log('Error email log delivery failed: ' . $error->getMessage());
         } finally {
             $busy = false;
+        }
+    }
+
+    private function reserveDelivery(): bool
+    {
+        $handle = @fopen(LOGS . 'error-email-throttle.lock', 'c+');
+        if ($handle === false) {
+            throw new \RuntimeException('Could not open the error email throttle file.');
+        }
+
+        try {
+            if (!flock($handle, LOCK_EX | LOCK_NB, $wouldBlock)) {
+                if ($wouldBlock) {
+                    return false;
+                }
+
+                throw new \RuntimeException('Could not lock the error email throttle file.');
+            }
+
+            $lastDelivery = stream_get_contents($handle);
+            if ($lastDelivery === false) {
+                throw new \RuntimeException('Could not read the error email throttle file.');
+            }
+            $now = time();
+            if ($now - (int)$lastDelivery < self::MIN_EMAIL_INTERVAL) {
+                return false;
+            }
+
+            // Record the attempt before sending so SMTP failures are throttled too.
+            $timestamp = (string)$now;
+            if (!rewind($handle) || !ftruncate($handle, 0)
+                || fwrite($handle, $timestamp) !== strlen($timestamp) || !fflush($handle)
+            ) {
+                throw new \RuntimeException('Could not update the error email throttle file.');
+            }
+
+            return true;
+        } finally {
+            fclose($handle);
         }
     }
 
