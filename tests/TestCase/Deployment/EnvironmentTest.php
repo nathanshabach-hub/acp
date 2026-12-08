@@ -112,6 +112,30 @@ final class EnvironmentTest extends TestCase
         $this->assertSame('synthetic-provider-key', $config['Groq']['apiKey']);
     }
 
+    public function testErrorLogEmailRequiresValidAddressingWhenEnabled(): void
+    {
+        $settings = $this->settings();
+        $settings['errorLogEmail'] = [
+            'enabled' => true,
+            'to' => 'developer@example.invalid',
+            'from' => 'sender@example.invalid',
+        ];
+        $validated = Environment::validate('demo', $settings, dirname(__DIR__, 4));
+        $config = Environment::apply(
+            ['App' => [], 'Datasources' => ['default' => []], 'Cache' => [], 'Log' => ['error_email' => [
+                'className' => 'App\\Log\\Engine\\ErrorEmailLog', 'enabled' => false, 'to' => null, 'from' => null,
+            ]]],
+            $validated,
+        );
+        $this->assertSame([
+            'enabled' => true, 'to' => 'developer@example.invalid', 'from' => 'sender@example.invalid',
+            'environment' => 'demo',
+            'baseUrl' => 'https://convention.accelerateministries.com.au/acp_demo',
+        ], $config['ErrorLogEmail']);
+        $this->assertSame(true, $config['Log']['error_email']['enabled']);
+        $this->assertSame('developer@example.invalid', $config['Log']['error_email']['to']);
+    }
+
     public function testGroqOptInRequiresValidProtectedCredentials(): void
     {
         foreach ([null, [], ['apiKey' => ''], ['apiKey' => ' '], ['apiKey' => []], ['apiKey' => 'synthetic', 'url' => 'https://example.invalid']] as $groq) {
@@ -135,11 +159,16 @@ final class EnvironmentTest extends TestCase
             ['testRecipient', 'not-an-email'], ['sender', 'not-an-email'],
             ['smtp', ['host' => '', 'port' => 0, 'username' => '', 'password' => '']],
             ['paypalSandboxEmail', 'not-an-email'],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'not-an-email', 'from' => 'sender@example.invalid']],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'developer@example.invalid', 'from' => 'bad']],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'developer@example.invalid', 'from' => ['bad']]],
+            ['errorLogEmail', ['enabled' => true, 'to' => 'developer@example.invalid', 'extra' => 'x']],
             ['commands', ['migrations']], ['environment', 'live'],
             ['publicUrl', 'https://convention.accelerateministries.com.au/acp'],
             ['securitySalt', 'REPLACE'], ['storageRoot', dirname(__DIR__, 4)],
             ['database', ['host' => 'localhost', 'database' => 'live', 'username' => 'live', 'password' => 'synthetic']],
         ];
+        $optionalKeys = ['errorLogEmail'];
         foreach ($scenarios as [$key, $value]) {
             $settings = $this->settings();
             $settings[$key] = $value;
@@ -151,6 +180,10 @@ final class EnvironmentTest extends TestCase
             }
             $settings = $this->settings();
             unset($settings[$key]);
+            if (in_array($key, $optionalKeys, true)) {
+                Environment::validate('demo', $settings, dirname(__DIR__, 4));
+                continue;
+            }
             try {
                 Environment::validate('demo', $settings, dirname(__DIR__, 4));
                 $this->fail('Missing Demo configuration was accepted: ' . $key);

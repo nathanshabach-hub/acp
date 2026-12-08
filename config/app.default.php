@@ -305,6 +305,23 @@ return [
             'levels' => ['warning', 'error', 'critical', 'alert', 'emergency'],
             'url' => env('LOG_ERROR_URL', null),
         ],
+        'error_email' => [
+            'className' => 'App\Log\Engine\ErrorEmailLog',
+            'enabled' => false,
+            'to' => null,
+            'from' => null,
+            'environment' => 'local',
+            'baseUrl' => null,
+            'levels' => ['error', 'critical', 'alert', 'emergency'],
+        ],
+    ],
+
+    'ErrorLogEmail' => [
+        'enabled' => false,
+        'to' => null,
+        'from' => null,
+        'environment' => 'local',
+        'baseUrl' => null,
     ],
 
     /**

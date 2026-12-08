@@ -1549,6 +1549,25 @@ Verify that the POST to `/acp_demo/admin/admins/askstatistics` returns HTTP 200
 with locally calculated metrics. A successful dashboard GET alone does not
 verify AI reporting.
 
+### Optional immediate error-log emails
+
+To email error-level log entries to a developer inbox, add this optional block
+to the protected hosted configuration file:
+
+```php
+'errorLogEmail' => [
+    'enabled' => true,
+    'to' => 'nathanwaqa@accelerate.edu.au',
+    'from' => 'smtp@convention.accelerateministries.com.au',
+],
+```
+
+`to` and `from` must be valid email addresses when enabled. Errors continue to
+write to log files; email is an additional immediate notification channel. Keep
+the sender aligned with your configured SMTP sender policy to reduce rejection.
+If mail delivery fails, the application writes a local PHP error-log notice
+instead of interrupting the original request.
+
 Demo `smtp_test` additionally requires an explicit test SMTP account, valid
 test sender, and one approved test recipient. Every To/CC/BCC recipient is
 rewritten to that inbox before SMTP delivery. Demo `sandbox` requires the

@@ -151,6 +151,19 @@ final class Environment
             || (in_array('groq', $settings['integrations'], true) && trim($groq['apiKey'] ?? '') === '')) {
             throw new RuntimeException('An enabled Groq integration requires an API key in protected configuration.');
         }
+        $errorLogEmail = $settings['errorLogEmail'] ?? [];
+        if (!is_array($errorLogEmail) || array_diff(array_keys($errorLogEmail), ['enabled', 'to', 'from']) !== []) {
+            throw new RuntimeException('Error-log email configuration is invalid.');
+        }
+        if (($errorLogEmail['enabled'] ?? false) === true) {
+            $effectiveSender = $errorLogEmail['from'] ?? ($settings['sender'] ?? null);
+            if (!is_string($errorLogEmail['to'] ?? null)
+                || filter_var($errorLogEmail['to'], FILTER_VALIDATE_EMAIL) === false
+                || !is_string($effectiveSender)
+                || filter_var($effectiveSender, FILTER_VALIDATE_EMAIL) === false) {
+                throw new RuntimeException('Enabled error-log email requires valid recipient and sender addresses.');
+            }
+        }
 
         return $settings;
     }
@@ -235,6 +248,22 @@ final class Environment
         ];
         $config['Integrations']['allowed'] = $settings['integrations'];
         $config['Groq'] = ['apiKey' => $settings['groq']['apiKey'] ?? ''];
+        $config['ErrorLogEmail'] = [
+            'enabled' => ($settings['errorLogEmail']['enabled'] ?? false) === true,
+            'to' => $settings['errorLogEmail']['to'] ?? null,
+            'from' => $settings['errorLogEmail']['from'] ?? ($settings['sender'] ?? null),
+            'environment' => $name,
+            'baseUrl' => $settings['publicUrl'] ?? null,
+        ];
+        $config['Log']['error_email'] = array_replace($config['Log']['error_email'] ?? [
+            'className' => 'App\\Log\\Engine\\ErrorEmailLog',
+            'levels' => ['error', 'critical', 'alert', 'emergency'],
+            'enabled' => false,
+            'to' => null,
+            'from' => null,
+            'environment' => 'local',
+            'baseUrl' => null,
+        ], $config['ErrorLogEmail']);
         $config['Commands']['allowed'] = $settings['commands'];
 
         return $config;

@@ -32,4 +32,19 @@ final class DemoSmtpTransportTest extends TestCase
         $this->assertSame(['tester@example.invalid' => 'tester@example.invalid'], $message->getReplyTo());
         $this->assertSame(['tester@example.invalid' => 'tester@example.invalid'], $message->getReturnPath());
     }
+
+    public function testCustomFromDisplayNameIsPreserved(): void
+    {
+        $transport = new DemoSmtpTransport([
+            'testRecipient' => 'tester@example.invalid',
+            'testSender' => 'demo@example.invalid',
+        ]);
+        $message = (new Message())
+            ->setTo('student@example.invalid')
+            ->setFrom(['live-sender@example.invalid' => 'ACP Error Log']);
+
+        $transport->applyRecipientPolicy($message);
+
+        $this->assertSame(['demo@example.invalid' => 'ACP Error Log'], $message->getFrom());
+    }
 }
