@@ -129,6 +129,8 @@ final class EnvironmentTest extends TestCase
         );
         $this->assertSame([
             'enabled' => true, 'to' => 'developer@example.invalid', 'from' => 'sender@example.invalid',
+            'environment' => 'demo',
+            'baseUrl' => 'https://convention.accelerateministries.com.au/acp_demo',
         ], $config['ErrorLogEmail']);
         $this->assertSame(true, $config['Log']['error_email']['enabled']);
         $this->assertSame('developer@example.invalid', $config['Log']['error_email']['to']);
